@@ -1,0 +1,798 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Лицензирование и запуск ориджина — ДНК и её копирование</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d2b27'/%3E%3Cpath d='M12 24H52M12 34H52' stroke='%23ece8dc' stroke-width='6'/%3E%3Cpath d='M12 44H52' stroke='%23f0b45a' stroke-width='6'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../lib/engine.css">
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<!-- impeccable ignore-value side-tab: the card side accent in ../lib/engine.css is kept on purpose (owner confirmed 2026-10-14) -->
+<script src="../lib/engine.js"></script>
+<script src="../lib/bio.js"></script>
+<script src="audio/ru/timings.js"></script>
+<script>
+'use strict';
+const CHAPTER = { number: 18, title: 'Лицензирование и запуск ориджина', minutes: 13, language: 'ru', next: null };
+
+/* ---------- chapter drawing helpers (shared ones: lib/bio.js — fork, dnaBRing, hBracket, arrowTo, pill, colorLine, numbered, tube, yearTag) ---------- */
+const NB = ' ';
+const PA = mix(PROT, COL.nat, .6), PD = PROT, PE = mix(PROT, COL.real, .85);   // Pol α, δ, ε: the same pinks as in chapters 15–17
+const CDC = mix(PROT, COL.chalk, .55), GIN = mix(PROT, COL.whole, .55);        // Cdc45 and GINS: the same two tints as the CMG blocks of chapters 12 and 17
+const MCOL = [mix(PROT, COL.chalk, .3), PROT, mix(PROT, COL.board, .25), mix(PROT, COL.chalk, .15), mix(PROT, COL.board, .1), mix(PROT, COL.nat, .3)];   // Mcm2, 6, 4, 7, 3, 5
+const MNAME = ['Mcm2', 'Mcm6', 'Mcm4', 'Mcm7', 'Mcm3', 'Mcm5'];
+const COL_B = COL.whole, COL_E = COL.nat;   // bacteria: blue, eukaryotes: salmon (as in chapter 12)
+// chapter 18: own tints for the loading and firing factors
+const ORCC = mix(PROT, COL.whole, .3), C6C = mix(PROT, COL.irr, .45), CT1C = mix(PROT, COL.int, .45);
+const DDKC = mix(PROT, COL.irr, .6), SCDKC = mix(PROT, COL.nat, .7), SLDC = mix(PROT, COL.real, .35), DPBC = mix(PROT, COL.irr, .25), M10C = mix(PROT, COL.int, .25);
+const ORG = { 'дрожжи': COL.irr, 'человек': COL.nat };   // organism plates
+const line = (p, str, x, y, t0, fill = COL.chalk, size = 28, anchor = 'start', weight = 600) => say(p, str, x, y, t0, { size, fill, anchor, weight });
+const crossX = (p, x, y, k = 1, c = NO) => { const g = G(p, { x, y, s: k }); path(g, 'M-26 -26L26 26M26 -26L-26 26', { stroke: c, 'stroke-width': 8 }); return g; };
+const swap = (e, str, t) => prog(() => { e.textContent = str; }, t, .01, lin);
+const pulseS = (e, t, k = 1.25) => { const s0 = e._st.s; tw(e, { s: s0 * k }, t, .22, out); tw(e, { s: s0 }, t + .22, .4); };
+const cues = id => TIMINGS[id].cues.map(c => c[0]);
+const lerp = (a, b, q) => a + (b - a) * q;
+// a protein block in its own pink: .r (body), .lit(t, on)
+function pol(p, label, x, y, col, { w = 200, h = 80, size = 30, ty = null } = {}) {
+  const g = G(p, { x, y, o: 0 });
+  g.r = mk('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: Math.min(26, h / 2), fill: mix(COL.board, col, .4), stroke: col, 'stroke-width': 3 }, g);
+  T(g, label, { y: ty ?? size * .36, size, fill: COL.chalk, weight: 700, anchor: 'middle' });
+  g.lit = (t, on = true) => tw(g.r, { c_stroke: on ? COL.int : col, c_fill: on ? mix(COL.board, COL.int, .3) : mix(COL.board, col, .4) }, t, .4);
+  return g;
+}
+// a card with a title and a sub-line (.box for pickEls)
+function modelCard(p, x, y, title, sub, col, t0, { w = 340, h = 120 } = {}) {
+  const g = G(p, { x, y, o: 0 });
+  mk('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: 20, fill: CARD, stroke: col, 'stroke-width': 3 }, g);
+  T(g, title, { y: sub ? -6 : 10, size: 30, fill: COL.chalk, weight: 700, anchor: 'middle' });
+  if (sub) T(g, sub, { y: 34, size: 24, fill: COL.dim, weight: 600, anchor: 'middle' });
+  g.box = [x - w / 2, y - h / 2, w, h];
+  if (t0 != null) show(g, t0);
+  return g;
+}
+const sideTitles = (p, t0 = .3) => { line(p, 'бактерии', 400, 120, t0, COL_B, 34, 'middle', 700); line(p, 'эукариоты', 1200, 120, t0, COL_E, 34, 'middle', 700); };
+
+/* cmgRing(p, x, y, t0, {s}) — MCM2–7 end-on (radius 112, lobes r 44) with the Cdc45 and GINS pieces (copy from chapter 17).
+   .sub[i] (lobe, order Mcm2-6-4-7-3-5), .nm[i] (name, hidden), .pos[i] (lobe centre in the ring's own coordinates), .gate (the Mcm5/Mcm2 gap
+   marker, hidden), .cdc and .gins (hidden, floating away from the gate), .close(t, dur) docks both on the gate, .open(t, dur) takes them away. */
+function cmgRing(p, x, y, t0, { s = 1 } = {}) {
+  const g = G(p, { x, y, s, o: t0 == null ? 1 : 0 }), R = 112;
+  g.sub = []; g.nm = []; g.pos = [];
+  MNAME.forEach((n, i) => {
+    const a = rad(-50 + 56 * i), px = R * Math.cos(a), py = R * Math.sin(a), e = G(g, { x: px, y: py });
+    mk('circle', { r: 44, fill: mix(COL.board, MCOL[i], .55), stroke: MCOL[i], 'stroke-width': 4 }, e);
+    g.nm.push(T(e, n, { y: i === 0 || i === 5 ? 26 : 8, size: 24, fill: COL.chalk, weight: 700, anchor: 'middle', o: 0 }));
+    g.sub.push(e); g.pos.push([px, py]);
+  });
+  g.gate = G(g, { y: -86, o: 0 });
+  mk('ellipse', { rx: 24, ry: 40, fill: 'none', stroke: COL.int, 'stroke-width': 4, 'stroke-dasharray': '8 6' }, g.gate);
+  const away = { x: -175, y: -150 };
+  g.cdc = G(g, { ...away, o: 0 });
+  mk('ellipse', { cx: -18, cy: -92, rx: 26, ry: 34, fill: mix(COL.board, CDC, .6), stroke: CDC, 'stroke-width': 3 }, g.cdc);
+  T(g.cdc, 'Cdc45', { x: -18, y: -86, size: 16, fill: COL.chalk, weight: 700, anchor: 'middle' });
+  g.gins = G(g, { x: -away.x, y: away.y, o: 0 });
+  [[14, -105], [36, -105], [14, -79], [36, -79]].forEach(([cx, cy]) => mk('circle', { cx, cy, r: 12, fill: mix(COL.board, GIN, .6), stroke: GIN, 'stroke-width': 3 }, g.gins));
+  T(g.gins, 'GINS', { x: 25, y: -124, size: 20, fill: GIN, weight: 700, anchor: 'middle' });
+  g.close = (t, dur = 1.4) => { tw(g.cdc, { x: 0, y: 0, o: 1 }, t, dur); tw(g.gins, { x: 0, y: 0, o: 1 }, t, dur); tw(g.gate, { o: 0 }, t + dur * .6, .4); };
+  g.open = (t, dur = 1.2) => { tw(g.cdc, { ...away, o: 0 }, t, dur); tw(g.gins, { x: -away.x, y: away.y, o: 0 }, t, dur); };
+  if (t0 != null) show(g, t0);
+  return g;
+}
+
+/* cmgSide(p, x, y, t0, {s, mono}) — the ring seen from the side (copy from chapter 17), 260 × 220 at s = 1: N tier on the right (+x, the front of the walk),
+   C tier on the left (darker, the motor), the channel through the middle. mono: one body (DnaB). .nT / .cT (groups, .r is the body), .chan, .gins (a small
+   GINS badge on the top edge, hidden), .box {N, C} ([x, y, w, h] in the stage at creation), .go(dx, t, dur) walks to the right, .pt(lx, ly) — the stage point
+   of a local one under the current x, y, s, r. */
+function cmgSide(p, x, y, t0, { s = 1, mono = false } = {}) {
+  const g = G(p, { x, y, s, o: t0 == null ? 1 : 0 }), W = 130, H = 110;
+  const nF = mix(COL.board, PROT, mono ? .4 : .5), cF = mono ? nF : mix(COL.board, PROT, .2);
+  g.cT = G(g); g.nT = G(g);
+  g.cT.r = mk('rect', { x: mono ? -W : -W, y: -H, width: mono ? 2 * W : W, height: 2 * H, rx: 26, fill: cF, stroke: PROT, 'stroke-width': 4 }, g.cT);
+  g.nT.r = mono ? g.cT.r : mk('rect', { x: 0, y: -H, width: W, height: 2 * H, rx: 26, fill: nF, stroke: PROT, 'stroke-width': 4 }, g.nT);
+  g.chan = G(g);
+  mk('rect', { x: -W - 3, y: -26, width: 2 * W + 6, height: 52, fill: COL.board }, g.chan);
+  path(g.chan, `M${-W} -26H${W}M${-W} 26H${W}`, { stroke: PROT, 'stroke-width': 3 });
+  g.gins = G(g, { o: 0 });
+  mk('rect', { x: -34, y: -H - 16, width: 68, height: 30, rx: 12, fill: mix(COL.board, GIN, .6), stroke: GIN, 'stroke-width': 3 }, g.gins);
+  T(g.gins, 'GINS', { y: -H + 6, size: 20, fill: COL.chalk, weight: 700, anchor: 'middle' });
+  g.box = { N: [x, y - H * s, W * s, 2 * H * s], C: [x - W * s, y - H * s, W * s, 2 * H * s] };
+  g.px = x;
+  g.go = (dx, t, dur = 2) => { g.px += dx; tw(g, { x: g.px }, t, dur, io); };
+  g.pt = (lx, ly) => { const a = rad(g._st.r), k = g._st.s; return [g._st.x + k * (lx * Math.cos(a) - ly * Math.sin(a)), g._st.y + k * (lx * Math.sin(a) + ly * Math.cos(a))]; };
+  if (t0 != null) show(g, t0);
+  return g;
+}
+
+/* ringFork(p, fx, fy, {side, K, dist, mono, ring, …fork options}) — a fork() with a side-view ring sitting on one template (copy from chapter 17; side −1 top = leading,
+   +1 bottom = lagging), its centre `dist` px behind the fork and tilted along the template. The ring and .lay are BEHIND the strands, .top is in front.
+   Returns { fk, ring, lay, top, fx, fy, K, side, dist, o, tag(str, dx, dy, col, size), walk(off2, t, dur), block(label, col, X, o) }. */
+function ringFork(p, fx, fy, { side = -1, K = .6, dist = 115, mono = false, ring = true, ...fo } = {}) {
+  const lay = G(p);
+  const fk = fork(p, fx, fy, null, { xEnd: 1560, A: 34, P: 110, n: 6, back: 380, spread: 160, tail: 100, hel: null, lag: 300, ...fo });
+  const top = G(p), rf = { fk, lay, top, fx, fy, K, side, dist, o: dist, tags: [] };
+  rf.tag = (str, dx, dy, col = COL.chalk, size = 26) => { const e = T(top, str, { size, fill: col, weight: 700, anchor: 'middle' }); rf.tags.push({ e, dx, dy }); fk.at(fk.cur); return e; };
+  if (ring) {
+    rf.ring = cmgSide(lay, 0, 0, null, { s: K, mono });
+    fk.hooks.push(c => {
+      const X = c.x - rf.o, y0 = fk.rail(side, X - 40, c.x), y1 = fk.rail(side, X + 40, c.x), Y = (y0 + y1) / 2;
+      put(rf.ring, { x: X, y: Y, r: Math.atan2(y1 - y0, 80) * 180 / Math.PI });
+      rf.tags.forEach(({ e, dx, dy }) => put(e, { x: X + dx, y: Y + dy }));
+    });
+    fk.at(fk.cur);
+  }
+  rf.walk = (o2, t, dur = 2) => { const a = rf.dist; rf.dist = o2; prog(q => { rf.o = lerp(a, o2, q); fk.at(fk.cur); }, t, dur, io); };
+  rf.block = (label, col, X, o = {}) => pol(lay, label, X, fk.rail(side, X), col, o);
+  return rf;
+}
+
+/* ---- new in chapter 18 (clean API: chapters 19 and 22 take them as a copy) ---- */
+
+/* org(p, who, t0) — a plate in the top-right corner: 'дрожжи' or 'человек' (colour from ORG). Names of one organism only on the scene. */
+const org = (p, who, t0) => pill(p, who, ORG[who], 1450, 70, t0, 28);
+
+/* phos(p, x, y, t0) — a phosphate mark: a small yellow circle with "P" (pops in at t0; t0 null: visible at once). */
+function phos(p, x, y, t0) {
+  const g = G(p, { x, y, o: t0 == null ? 1 : 0 });
+  mk('circle', { r: 15, fill: COL.int }, g);
+  T(g, 'P', { y: 7, size: 20, fill: COL.board, weight: 700, anchor: 'middle' });
+  if (t0 != null) { put(g, { s: .4 }); pop(g, t0); }
+  return g;
+}
+
+/* kinase(p, label, x, y, t0, {w, col}) — a kinase plate (a pol() block); .lit(t, on) lights it while it works. */
+function kinase(p, label, x, y, t0, { w = 240, col = DDKC } = {}) {
+  const g = pol(p, label, x, y, col, { w, h: 70, size: 26 });
+  if (t0 != null) show(g, t0);
+  return g;
+}
+
+/* dpb11(p, x, y, t0) — the scaffold: a body 230 × 64 and two BRCT loops hanging from its lower edge. .loop[2] (groups at (∓64, 52)), .at(i) — stage point of loop i. */
+function dpb11(p, x, y, t0) {
+  const g = G(p, { x, y, o: t0 == null ? 1 : 0 });
+  g.loop = [-64, 64].map(lx => {
+    const e = G(g, { x: lx, y: 52 });
+    mk('circle', { r: 20, fill: mix(COL.board, DPBC, .4), stroke: DPBC, 'stroke-width': 4 }, e);
+    T(e, 'BRCT', { x: lx < 0 ? -30 : 30, y: 8, size: 18, fill: DPBC, weight: 700, anchor: lx < 0 ? 'end' : 'start' });
+    return e;
+  });
+  mk('rect', { x: -115, y: -32, width: 230, height: 64, rx: 24, fill: mix(COL.board, DPBC, .4), stroke: DPBC, 'stroke-width': 3 }, g);
+  T(g, 'Dpb11', { y: 10, size: 28, fill: COL.chalk, weight: 700, anchor: 'middle' });
+  g.at = i => [x + (i ? 64 : -64), y + 52];
+  if (t0 != null) show(g, t0);
+  return g;
+}
+
+/* dnaEnd(p, x, y, t0, {two, s}) — DNA seen along its axis: a duplex (two = true, a flat ellipse with two dots) or one strand (a dot). */
+function dnaEnd(p, x, y, t0, { two = true, s = 1 } = {}) {
+  const g = G(p, { x, y, s, o: t0 == null ? 1 : 0 });
+  if (two) { mk('ellipse', { rx: 20, ry: 12, fill: CARD, stroke: COL.chalk, 'stroke-width': 4 }, g); [-8, 8].forEach(dx => mk('circle', { cx: dx, r: 4, fill: COL.chalk }, g)); }
+  else mk('circle', { r: 9, fill: COL.chalk }, g);
+  if (t0 != null) show(g, t0);
+  return g;
+}
+
+/* orcRing(p, x, y, t0, {s}) — ORC end-on: five lobes (ORC1–5) on a ring of radius 46 (lobes r 20) with a free sixth slot; Cdc6 closes it.
+   .lobe[5], .ph (dashed placeholder of Cdc6), .cdc6 (the lobe, hidden, floating off the slot), .close(t, dur) — Cdc6 takes the slot,
+   .open(t, dur) — Cdc6 leaves. At s = 1.45 the ring fits inside the hole of a cmgRing at the same scale (ORC–Cdc6 platform under MCM2–7). */
+function orcRing(p, x, y, t0, { s = 1 } = {}) {
+  const g = G(p, { x, y, s, o: t0 == null ? 1 : 0 }), R = 46, r = 20, pos = k => [R * Math.cos(rad(-60 + 60 * k)), R * Math.sin(rad(-60 + 60 * k))];
+  g.lobe = [0, 1, 2, 3, 4].map(k => {
+    const [px, py] = pos(k), e = G(g, { x: px, y: py });
+    mk('circle', { r, fill: mix(COL.board, ORCC, .55), stroke: ORCC, 'stroke-width': 3 }, e);
+    T(e, String(k + 1), { y: 5, size: 15, fill: COL.chalk, weight: 700, anchor: 'middle' });
+    return e;
+  });
+  const [cx, cy] = pos(5), away = { x: cx - 56, y: cy - 56 };
+  g.ph = G(g, { x: cx, y: cy });
+  mk('circle', { r, fill: 'none', stroke: C6C, 'stroke-width': 3, 'stroke-dasharray': '6 5' }, g.ph);
+  g.cdc6 = G(g, { ...away, o: 0 });
+  mk('circle', { r, fill: mix(COL.board, C6C, .55), stroke: C6C, 'stroke-width': 3 }, g.cdc6);
+  T(g.cdc6, 'Cdc6', { y: 5, size: 13, fill: COL.chalk, weight: 700, anchor: 'middle' });
+  g.close = (t, dur = 1.2) => { tw(g.cdc6, { x: cx, y: cy, o: 1 }, t, dur); tw(g.ph, { o: 0 }, t + dur * .7, .4); };
+  g.open = (t, dur = 1) => tw(g.cdc6, { ...away, o: 0 }, t, dur);
+  if (t0 != null) show(g, t0);
+  return g;
+}
+
+/* mcmShut(ring, t, dur) — closes the Mcm2/Mcm5 gap of a cmgRing (loading finished): the two lobes next to the gap move in, the gap marker goes. */
+const mcmShut = (r, t, dur = 1) => {
+  [[0, -60], [5, 240]].forEach(([i, a]) => tw(r.sub[i], { x: 112 * Math.cos(rad(a)), y: 112 * Math.sin(rad(a)) }, t, dur, io));
+  tw(r.gate, { o: 0 }, t, .5);
+};
+
+/* dbl(p, x, y, t0, {s}) — the double hexamer from the side: two cmgSide rings head to head (N tiers meet at x, C tiers outside), centre (x, y), 260·s each.
+   .L, .R (the rings; R is turned 180°), .nT[2], .cT[2], .box {N, CL, CR} for pickEls, .lightN(t, on) lights both N tiers,
+   .tone(on, t, dur) — false: grey ("dormant"), true: normal pink. */
+function dbl(p, x, y, t0, { s = 1 } = {}) {
+  const g = G(p, { x, y, o: t0 == null ? 1 : 0 }), W = 130 * s, H = 110 * s;
+  g.L = cmgSide(g, -W, 0, null, { s }); g.R = cmgSide(g, W, 0, null, { s }); put(g.R, { r: 180 });
+  g.nT = [g.L.nT, g.R.nT]; g.cT = [g.L.cT, g.R.cT];
+  g.box = { N: [x - W, y - H, 2 * W, 2 * H], CL: [x - 2 * W, y - H, W, 2 * H], CR: [x + W, y - H, W, 2 * H] };
+  g.lightN = (t, on = true) => g.nT.forEach(n => tw(n.r, { c_stroke: on ? COL.int : PROT, c_fill: on ? mix(COL.board, COL.int, .3) : mix(COL.board, PROT, .5) }, t, .4));
+  g.tone = (on, t, dur = .6) => [...g.nT.map(n => [n, .5]), ...g.cT.map(n => [n, .2])].forEach(([n, q]) =>
+    tw(n.r, { c_stroke: on ? PROT : COL.dim, c_fill: on ? mix(COL.board, PROT, q) : mix(COL.board, COL.dim, q * .6) }, t, dur));
+  if (t0 != null) show(g, t0);
+  return g;
+}
+
+/* passBy(p, x, y, t0, {s, L, hw}) — two CMG on the two strands of one duplex (centre (x, y), strands from −L to L). At v = 9 it is a duplex with the
+   double hexamer; v is the half-distance between the strands inside the melted region (|X| < hw), k is how far each ring has walked.
+   Ring 1 on the top strand walks right (N tier first), ring 2 on the bottom strand — left. .r1, .r2, .top, .bot (strand paths), .ends (5′/3′ labels),
+   .cur {v, k}, .set(v, k), .go({v, k}, t, dur). */
+function passBy(p, x, y, t0, { s = .55, L = 560, hw = 330 } = {}) {
+  const g = G(p, { x, y, o: t0 == null ? 1 : 0 }), W = 130 * s, lay = G(g), e0 = 9;
+  g.r1 = cmgSide(lay, 0, 0, null, { s }); g.r2 = cmgSide(lay, 0, 0, null, { s }); put(g.r2, { r: 180 });
+  g.top = path(g, 'M0 0', { stroke: COL.chalk, 'stroke-width': 8, 'stroke-linejoin': 'round' });
+  g.bot = path(g, 'M0 0', { stroke: COL.chalk, 'stroke-width': 8, 'stroke-linejoin': 'round' });
+  g.ends = [['3′', -L - 34, -e0 - 12], ['5′', L + 34, -e0 - 12], ['5′', -L - 34, e0 + 34], ['3′', L + 34, e0 + 34]].map(([str, ex, ey]) => T(g, str, { x: ex, y: ey, size: 28, fill: COL.chalk, weight: 700, anchor: 'middle' }));
+  const yAt = (v, X) => e0 + (v - e0) * Math.max(0, Math.min(1, (hw + 80 - Math.abs(X)) / 80));
+  g.set = (v, k) => {
+    let a = '', b = '';
+    for (let X = -L; X <= L; X += 20) { a += `${a ? 'L' : 'M'}${X} ${-yAt(v, X)}`; b += `${b ? 'L' : 'M'}${X} ${yAt(v, X)}`; }
+    g.top.setAttribute('d', a); g.bot.setAttribute('d', b);
+    put(g.r1, { x: -W + k, y: -yAt(v, -W + k) }); put(g.r2, { x: W - k, y: yAt(v, W - k) });
+  };
+  g.cur = { v: e0, k: 0 }; g.set(e0, 0);
+  g.go = (patch, t, dur = 1.5) => { const a = g.cur, b = { ...a, ...patch }; g.cur = b; prog(q => g.set(lerp(a.v, b.v, q), lerp(a.k, b.k, q)), t, dur, io); return g; };
+  if (t0 != null) show(g, t0);
+  return g;
+}
+
+/* orcTrack(p, x, y, t0, {mode}) — a stretch of DNA 600 px wide centred on (x, y) with the landing place for ORC.
+   mode 'yeast': the ACS box (11 bp) in the middle; mode 'human': nucleosomes on both sides and a free gap in the middle.
+   .site [x, y] — stage point where ORC lands; .mark — group (hidden): the ACS label (yeast) or the H4K20me2 flag (human); .nuc[] (human). */
+function orcTrack(p, x, y, t0, { mode = 'yeast' } = {}) {
+  const g = G(p, { x, y, o: t0 == null ? 1 : 0 });
+  path(g, 'M-300 0H300', { stroke: COL.chalk, 'stroke-width': 8 });
+  g.site = [x, y - 60]; g.nuc = [];
+  g.mark = G(g, { o: 0 });
+  if (mode === 'yeast') {
+    mk('rect', { x: -52, y: -12, width: 104, height: 24, rx: 6, fill: COL.int }, g.mark);
+    T(g.mark, 'ACS · 11 п.н.', { y: 52, size: 26, fill: COL.int, weight: 700, anchor: 'middle' });
+  } else {
+    [-250, -190, -130, 130, 190, 250].forEach(nx => g.nuc.push(mk('circle', { cx: nx, cy: 0, r: 25, fill: mix(COL.board, COL.dim, .4), stroke: COL.dim, 'stroke-width': 3 }, g)));
+    mk('circle', { cx: -130, cy: 0, r: 25, fill: 'none', stroke: COL.int, 'stroke-width': 4 }, g.mark);
+    T(g.mark, 'H4K20me2', { x: -130, y: -48, size: 24, fill: COL.int, weight: 700, anchor: 'middle' });
+    T(g.mark, 'открытый хроматин', { x: 0, y: 52, size: 24, fill: COL.dim, weight: 700, anchor: 'middle' });
+  }
+  if (t0 != null) show(g, t0);
+  return g;
+}
+
+/* cycleBar(p, x, y, t0, {w}) — the cell cycle as a ribbon M – G1 – S – G2 from x to x + w with the CDK level above it:
+   high in S, G2 and early M, low from late M through G1. .lic and .fire (hidden plates under the ribbon: «лицензирование» under late M + G1, «запуск» under S),
+   .cdk (the level curve, drawn with draw()), .cdkLow, .cdkHigh (hidden captions «мало» / «много»). Segment widths are fixed fractions of w. */
+function cycleBar(p, x, y, t0, { w = 1300 } = {}) {
+  const g = G(p, { x, y, o: t0 == null ? 1 : 0 }), fr = [.13, .32, .29, .26], nm = ['M', 'G1', 'S', 'G2'], cols = [COL.nat, COL.whole, COL.int, COL.irr];
+  let a = 0; const X = [];
+  fr.forEach((f, i) => {
+    X.push([a, a + f * w]);
+    mk('rect', { x: a + 3, y: -28, width: f * w - 6, height: 56, rx: 18, fill: mix(COL.board, cols[i], .3), stroke: cols[i], 'stroke-width': 3 }, g);
+    T(g, nm[i], { x: a + f * w / 2, y: 11, size: 32, fill: COL.chalk, weight: 700, anchor: 'middle' });
+    a += f * w;
+  });
+  const xl = X[0][1] - 50, xs = X[2][0], hi = -100, lo = -56;   // low from late M (xl) to the end of G1 (xs)
+  g.cdk = path(g, `M0 ${hi}H${xl}V${lo}H${xs}V${hi}H${w}`, { stroke: COL.int, 'stroke-width': 6, 'stroke-linejoin': 'round' }, { d: 0 });
+  g.cdkLow = T(g, 'CDK мало', { x: (xl + xs) / 2, y: lo + 36 - 56, size: 26, fill: COL.int, weight: 700, anchor: 'middle', o: 0 });
+  g.cdkHigh = T(g, 'CDK много', { x: (xs + w) / 2 + 40, y: hi - 20, size: 26, fill: COL.int, weight: 700, anchor: 'middle', o: 0 });
+  const plate = (x1, x2, str, col) => {
+    const e = G(g, { o: 0 });
+    path(e, `M${x1} 44V58H${x2}V44`, { stroke: col, 'stroke-width': 3 });
+    const pl = pill(e, str, col, (x1 + x2) / 2, 92, null, 28); put(pl, { o: 1 });
+    return e;
+  };
+  g.lic = plate(xl, xs - 8, 'лицензирование', COL.whole);
+  g.fire = plate(xs + 8, w, 'запуск', COL.int);
+  if (t0 != null) show(g, t0);
+  return g;
+}
+
+/* cmpTable(p, x, y, rows, t0, {dy, w}) — a yeast ↔ human table centred on x, rows from y (header at y − 70). rows: [[yeast, human], …] (the human cell may carry a
+   second text after ' · ' — it is drawn dim in the same cell). .row[i] (hidden groups, show them on their marks), .head (hidden header). */
+function cmpTable(p, x, y, rows, t0, { dy = 80, w = 480 } = {}) {
+  const g = G(p, { x, y, o: t0 == null ? 1 : 0 }), cx = w / 2 + 70;
+  g.head = G(g, { o: 0 });
+  T(g.head, 'дрожжи', { x: -cx, y: -52, size: 32, fill: ORG['дрожжи'], weight: 700, anchor: 'middle' });
+  T(g.head, 'человек', { x: cx, y: -52, size: 32, fill: ORG['человек'], weight: 700, anchor: 'middle' });
+  g.row = rows.map(([a, b], i) => {
+    const r = G(g, { y: i * dy, o: 0 });
+    [[a, -cx, ORG['дрожжи']], [b, cx, ORG['человек']]].forEach(([str, c, col]) => {
+      mk('rect', { x: c - w / 2, y: -30, width: w, height: 60, rx: 18, fill: CARD, stroke: col, 'stroke-width': 3 }, r);
+      T(r, str, { x: c, y: 10, size: 28, fill: COL.chalk, weight: 700, anchor: 'middle' });
+    });
+    T(r, '↔', { y: 11, size: 34, fill: COL.dim, weight: 700, anchor: 'middle' });
+    return r;
+  });
+  if (t0 != null) show(g, t0);
+  return g;
+}
+
+/* ---------- beats: [id, title, run(m, D), { ask }?] ---------- */
+const BEATS = [
+  ['intro', 'Лицензирование и запуск ориджина', (m, D) => {
+    const g = G(scene, { o: 0, y: 24 });
+    T(g, 'Раздел 4 «Старт и клеточный цикл» · Глава 18', { x: 800, y: 330, size: 28, fill: COL.dim, anchor: 'middle' });
+    T(g, 'Лицензирование и запуск ориджина', { x: 800, y: 470, size: 70, weight: 600, anchor: 'middle' });
+    tw(g, { o: 1, y: 0 }, .2, 1.1, out);
+    const r = say(scene, 'сначала кольцо садится на ДНК, потом его включают', 800, 580, m('sub'), { size: 36, fill: COL.dim });
+    tw(g, { o: 0, y: -24 }, D - .9, .8); hide(r, D - .9, .8);
+  }],
+
+  ['speed', 'Один ориджин или тысячи', (m) => {
+    const p = panel(0), c = cues('speed'), Y = 330, X0 = 240, X1 = 1360, gen = G(p), A = G(p), B = G(p);
+    path(gen, `M${X0} ${Y}H${X1}`, { stroke: COL.chalk, 'stroke-width': 8 });
+    mk('circle', { cx: 800, cy: Y, r: 20, fill: CARD, stroke: COL.int, 'stroke-width': 4 }, gen);
+    line(gen, 'ориджин', 800, Y + 66, .4, COL.int, 28, 'middle', 700);
+    line(gen, 'геном человека: 6,4·10⁹ пар нуклеотидов', 800, Y + 118, c[2], COL.dim, 30, 'middle', 600);
+    arrowTo(A, 770, Y - 40, 340, Y - 40, DNA, m('calc')); arrowTo(A, 830, Y - 40, 1260, Y - 40, DNA, m('calc'));
+    line(A, '≈ 2000 нт/мин', 560, Y - 66, m('calc', .3), COL.chalk, 28, 'middle', 700); line(A, '≈ 2000 нт/мин', 1040, Y - 66, m('calc', .6), COL.chalk, 28, 'middle', 700);
+    pill(A, 'вместе 4000 нт/мин', COL.int, 800, Y - 150, m('calc', 4.6), 30);
+    colorLine(A, [['6,4·10⁹ / 4000 = '], ['1,6·10⁶ мин', COL.int], [' ≈ 3 года', DNA]], 800, 610, c[3], { size: 44 });
+    const bar = mk('rect', { x: 300, y: 650, width: 0, height: 40, rx: 12, fill: COL.int }, A);
+    prog(q => bar.setAttribute('width', 1000 * q), c[3] + .6, 2.6, io);
+    line(A, 'три года', 1320, 681, c[3] + 2.4, DNA, 32, 'start', 700);
+    hide(A, c[4] - .3, .5);
+    // origins
+    const ticks = Array.from({ length: 48 }, (_, i) => mk('circle', { cx: X0 + 30 + i * (X1 - X0 - 60) / 47, cy: Y, r: 8, fill: COL.int, stroke: COL.board, 'stroke-width': 2 }, B));
+    ticks.forEach((e, i) => { put(e, { o: 0 }); show(e, c[4] + .2 + i * .04, .3); });
+    line(B, '≈ 40 000 ориджинов', 800, Y - 70, c[4] + .4, COL.int, 36, 'middle', 700);
+    line(B, 'длина полоски — время', 300, 496, c[5], COL.dim, 26, 'start', 600);
+    const b1 = mk('rect', { x: 300, y: 520, width: 0, height: 40, rx: 12, fill: COL.int }, B), b2 = mk('rect', { x: 300, y: 610, width: 0, height: 40, rx: 12, fill: DNA }, B);
+    prog(q => b1.setAttribute('width', 40 * q), c[5] + .4, .8, io); prog(q => b2.setAttribute('width', 480 * q), c[6] + .4, 1.6, io);
+    line(B, '40 минут, если включить все сразу', 370, 551, c[5] + .8, COL.int, 30, 'start', 700);
+    line(B, 'S-фаза ≈ 8 часов', 800, 641, c[6] + 1.2, DNA, 30, 'start', 700);
+    pill(B, 'в 12 раз длиннее', COL.chalk, 1230, 630, c[6] + 1.6, 30);
+    pill(B, 'ориджины включаются по очереди, группами', COL.int, 800, 760, c[7], 32);
+  }],
+
+  ['q1', 'Быстрая проверка', () => {
+    const p = panel(0);
+    line(p, 'ориджин один · геном 6,4·10⁹ нт · две вилки по 2000 нт/мин', 800, 190, .3, COL.dim, 30, 'middle', 600);
+    S.picks = [['40 минут', 300], ['около трёх лет', 800], ['около 8 часов', 1300]].map(([t, x], i) => { const g = modelCard(p, x, 390, t, null, COL.chalk, .5 + i * .15, { w: 420, h: 150 }); return { el: g, box: g.box, label: t }; });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-years', prompt: ['Сколько заняло бы копирование генома от одного ориджина? Нажмите на ответ.'],
+    build: pickEls(S.picks, 1, '6,4·10⁹ / 4000 = 1,6·10⁶ минут, это около трёх лет.',
+      i => i === 0 ? 'Это при 40 000 ориджинов, а не при одном.' : 'Это реальная S-фаза, а не расчёт для одного ориджина.'),
+  }], done) }],
+
+  ['stages', 'Два этапа', (m) => {
+    const p = panel(0), c = cues('stages'), Y = 300;
+    // bacteria
+    line(p, 'бактерия', 420, 120, .3, COL_B, 34, 'middle', 700);
+    path(p, `M100 ${Y}H740`, { stroke: COL.chalk, 'stroke-width': 8 });
+    mk('circle', { cx: 420, cy: Y, r: 18, fill: CARD, stroke: COL.int, 'stroke-width': 4 });
+    line(p, 'oriC', 420, Y + 78, .5, COL.int, 28, 'middle', 700);
+    const bub = path(p, `M360 ${Y}C380 ${Y - 56} 460 ${Y - 56} 480 ${Y}C460 ${Y + 56} 380 ${Y + 56} 360 ${Y}`, { stroke: COL.chalk, 'stroke-width': 6, fill: CARD }, { o: 0 });
+    show(bub, 2.4);
+    pill(p, 'DnaA открывает дуплекс', COL_B, 420, 200, 1.4, 26);
+    pill(p, 'DnaC сажает DnaB', COL_B, 420, 410, 3.2, 26);
+    [[390, Y], [450, Y]].forEach(([x, y], i) => { const r = dnaBRing(p, x, y, null, { s: .11 }); put(r, { o: 0 }); show(r, 3.8 + i * .2); });
+    arrowTo(p, 340, Y - 50, 130, Y - 50, DNA, 5.4); arrowTo(p, 500, Y - 50, 710, Y - 50, DNA, 5.4);
+    line(p, 'вилки идут сразу', 420, Y + 190, 5.6, COL.chalk, 28, 'middle', 600);
+    // eukaryotes
+    line(p, 'эукариоты', 1180, 120, c[1], COL_E, 34, 'middle', 700);
+    path(p, `M860 ${Y}H1500`, { stroke: COL.chalk, 'stroke-width': 8 }, { o: 0 }); const eg = p.lastChild; show(eg, c[1]);
+    const dots = [960, 1180, 1400].map((x, i) => { const e = mk('circle', { cx: x, cy: Y, r: 14, fill: CARD, stroke: COL.int, 'stroke-width': 4 }, p); put(e, { o: 0 }); show(e, c[1] + .4 + i * .2); return e; });
+    line(p, 'десятки тысяч ориджинов', 1180, Y + 70, c[1] + .6, COL.dim, 28, 'middle', 600);
+    pill(p, 'каждый — ровно один раз: разделение во времени', COL.int, 1180, 410, c[2], 26);
+    // ring on the middle origin
+    const ring = cmgRing(p, 1180, 205, null, { s: .34 }); put(ring, { o: 0 });
+    // cycle
+    const cb = cycleBar(p, 150, 650, null);
+    show(cb, m('lic', -1.6));
+    draw(cb.cdk, m('lic'), 1.6); show(cb.cdkLow, m('lic', .6)); show(cb.lic, m('lic', .3));
+    show(ring, m('lic', .8)); mcmShut(ring, m('lic', 1.4), .8);
+    const dn = dnaEnd(p, 1180, 205, null, { s: .6 }); put(dn, { o: 0 }); show(dn, m('lic', .8));
+    show(cb.fire, m('fire')); show(cb.cdkHigh, m('fire', .2));
+    ring.close(m('fire', .6), 1.6);
+    pill(p, 'кольцо → CMG', COL.int, 1390, 205, m('fire', 2), 24);
+    line(p, 'этапы не пересекаются', 800, 806, c[7], COL.chalk, 32, 'middle', 700);
+  }],
+
+  ['nofire', 'Лицензия ничего не расплетает', (m) => {
+    const p = panel(0), c = cues('nofire');
+    line(p, 'эукариоты, G1', 440, 120, .3, COL_E, 34, 'middle', 700); line(p, 'бактерии', 1130, 120, .3, COL_B, 34, 'middle', 700);
+    const he = enzyme(p, 'хеликаза', 440, 212, .5, { w: 190, h: 58, size: 26 }); const cx = crossX(p, 440, 212, 1.4); put(cx, { o: 0 }); show(cx, 1.2);
+    const ring = cmgRing(p, 440, 410, null, { s: .9 }); put(ring, { o: 0 }); show(ring, m('ring'));
+    mcmShut(ring, m('ring', .01), .01);
+    const d2 = dnaEnd(p, 440, 410, null, { s: 1.3 }); put(d2, { o: 0 }); show(d2, m('ring'));
+    line(p, 'MCM2–7', 440, 596, m('ring', .6), COL.dim, 28, 'middle', 700);
+    pill(p, 'ничего не расплетает', NO, 440, 660, m('ring', 1.2), 30);
+    const bd = dnaBRing(p, 1130, 410, null, { s: .6 }); put(bd, { o: 0 }); show(bd, m('bact'));
+    const d1 = dnaEnd(p, 1130, 410, null, { two: false, s: 1.2 }); put(d1, { o: 0 }); show(d1, m('bact'));
+    line(p, 'DnaB на одной цепи', 1130, 596, m('bact', .6), COL.dim, 28, 'middle', 700);
+    pill(p, 'работает через секунды', OK, 1130, 660, m('bact', 1.2), 30);
+    line(p, 'бактерии: лицензирование не нужно', 1130, 750, c[3], COL_B, 30, 'middle', 700);
+    line(p, 'эукариоты отделили установку от пуска', 440, 750, c[4], COL_E, 30, 'middle', 700);
+  }],
+
+  ['orc', 'ORC находит ориджин', (m) => {
+    const p = panel(0), c = cues('orc');
+    const o = orcRing(p, 300, 330, null, { s: 2 }); put(o, { o: 0 }); show(o, .4);
+    line(p, 'ORC1–5', 300, 508, .8, ORCC, 34, 'middle', 700);
+    line(p, 'полукольцо не замкнуто', 300, 560, m('ring', .6), COL.dim, 28, 'middle', 600);
+    line(p, 'Cdc6 замкнёт его позже', 300, 605, m('ring', 1.6), C6C, 28, 'middle', 600);
+    // yeast card
+    const Yc = G(p, { o: 0 }); mk('rect', { x: 560, y: 150, width: 920, height: 290, rx: 24, fill: CARD, stroke: ORG['дрожжи'], 'stroke-width': 3 }, Yc);
+    line(Yc, 'дрожжи', 600, 195, 0, ORG['дрожжи'], 32, 'start', 700); show(Yc, m('yeast'));
+    const ty = orcTrack(p, 1020, 330, null, { mode: 'yeast' }); put(ty, { o: 0 }); show(ty, m('yeast', .4)); show(ty.mark, m('yeast', 1.4));
+    const oy = pol(p, 'ORC', 1020, 258, ORCC, { w: 120, h: 56, size: 28 }); put(oy, { y: 190 }); show(oy, m('yeast', 4)); tw(oy, { y: 258 }, m('yeast', 4), 1, out);
+    line(p, 'ориджинов ≈ 400, в среднем через ≈ 30 т.п.н.', 1020, 415, m('yeast', 6.6), COL.chalk, 28, 'middle', 700);
+    // human card
+    const Hc = G(p, { o: 0 }); mk('rect', { x: 560, y: 480, width: 920, height: 290, rx: 24, fill: CARD, stroke: ORG['человек'], 'stroke-width': 3 }, Hc);
+    line(Hc, 'человек', 600, 525, 0, ORG['человек'], 32, 'start', 700); show(Hc, m('human'));
+    const th = orcTrack(p, 1020, 660, null, { mode: 'human' }); put(th, { o: 0 }); show(th, m('human', .4)); show(th.mark, m('human', 3.4));
+    const oh = pol(p, 'ORC', 1020, 588, ORCC, { w: 120, h: 56, size: 28 }); put(oh, { y: 520 }); show(oh, m('human', 5.6)); tw(oh, { y: 588 }, m('human', 5.6), 1, out);
+    line(p, 'нет последовательности ACS: место задаёт хроматин', 1020, 752, m('human', 2.4), COL.chalk, 26, 'middle', 700);
+    pill(p, 'в среднем через ≈ 160 т.п.н.', ORG['человек'], 1320, 540, c[4] + .3, 26);
+  }],
+
+  ['load', 'Загрузка MCM2–7', (m) => {
+    const p = panel(0), c = cues('load'), CX = 800, CY = 390, K = 1.45;
+    org(p, 'дрожжи', .3);
+    pill(p, 'в пробирке: очищенные белки', COL.dim, 400, 70, c[1], 26);
+    const dn = dnaEnd(p, CX, CY, null, { s: 1.4 }); put(dn, { o: 0 }); show(dn, .6);
+    const orcR = orcRing(p, CX, CY, null, { s: K }); put(orcR, { o: 0 }); show(orcR, m('orc'));
+    const cap = line(p, 'ДНК — двойная спираль, вид вдоль оси', 800, 780, .8, COL.dim, 30, 'middle', 700);
+    swap(cap, 'ORC с АТФ садится на ДНК', m('orc'));
+    const lab = [pill(p, 'АТФ', COL.int, 440, 440, m('orc', .4), 26), line(p, 'ORC', 440, 390, m('orc', .2), ORCC, 30, 'middle', 700)];
+    orcR.close(m('cdc6'), 1.4); lab.push(line(p, 'Cdc6 (AAA+)', 440, 250, m('cdc6', .2), C6C, 30, 'middle', 700));
+    lab.push(arrowTo(p, 530, 262, 730, 320, C6C, m('cdc6', .6)));
+    swap(cap, 'Cdc6 замыкает ORC в кольцо вокруг ДНК', m('cdc6', .6));
+    lab.push(pill(p, 'платформа', COL.chalk, 1090, 250, c[4], 28));
+    lab.forEach(e => hide(e, m('cdt1', .3), .5));
+    // Cdt1 + MCM ring
+    const H = G(p, { x: 1330, y: CY, o: 0 }), ring = cmgRing(H, 0, 0, null, { s: K }); put(ring, { r: -90 });
+    const ct = pol(H, 'Cdt1', 0, -262, CT1C, { w: 130, h: 58, size: 28 }); put(ct, { o: 1 });
+    line(H, 'MCM2–7', 0, 266, 0, COL.dim, 28, 'middle', 700);
+    show(H, m('cdt1'));
+    swap(cap, 'Cdt1 приносит кольцо MCM2–7', m('cdt1'));
+    tw(H, { x: CX }, m('cdt1', 1), 3.4, io);
+    tw(orcR, { o: .35 }, m('cdt1', 3.6), .8);
+    show(ring.gate, c[6]); swap(cap, 'щель между Mcm2 и Mcm5 раскрыта, ДНК входит внутрь', c[6]);
+    pulseS(dn, c[6] + 1, 1.5);
+    // shut
+    tw(ct, { y: -340, o: 0 }, m('shut'), 1.2, io);
+    orcR.open(m('shut', .2), 1);
+    mcmShut(ring, m('shut', 1.3), 1);
+    swap(cap, 'Cdc6 и Cdt1 уходят, кольцо замкнулось вокруг двойной спирали', m('shut'));
+  }],
+
+  ['second', 'Второй гексамер', (m) => {
+    const p = panel(0), Y = 400, s = .6, W = 130 * s;
+    org(p, 'дрожжи', .3);
+    const lay = G(p);
+    const r1 = cmgSide(lay, 800 - W, Y, null, { s }); put(r1, { o: 0 }); show(r1, .4);
+    const orc = pol(p, 'ORC', 520, Y, ORCC, { w: 110, h: 150, size: 28, ty: -34 }); show(orc, .4);
+    path(p, `M180 ${Y - 7}H1420M180 ${Y + 7}H1420`, { stroke: COL.chalk, 'stroke-width': 5 });
+    line(p, 'первое кольцо уже на ДНК · вид сбоку', 800, 190, .5, COL.dim, 30, 'middle', 700);
+    // again
+    const c6 = pol(p, 'Cdc6', 520, Y - 120, C6C, { w: 110, h: 50, size: 26 }); show(c6, m('again'));
+    const H = G(lay, { x: 1330, y: Y, o: 0 }), r2 = cmgSide(H, 0, 0, null, { s });
+    const ct = pol(H, 'Cdt1', 0, -120, CT1C, { w: 110, h: 50, size: 26 }); put(ct, { o: 1 });
+    show(H, m('again', .8)); tw(H, { x: 1130 }, m('again', 1), 3, io);
+    const cap = line(p, 'Cdt1 несёт второе кольцо с другой стороны', 800, 700, m('again', 1), COL.chalk, 32, 'middle', 700);
+    // flip
+    tw(r2, { r: 180 }, m('flip'), 1.8, io); tw(H, { x: 800 + W }, m('flip'), 1.8, io); tw(ct, { x: 130 * s + 30 }, m('flip'), 1.8, io);
+    swap(cap, 'садится в обратной ориентации', m('flip'));
+    const g1 = G(p, { o: 0 }); line(g1, 'тот же ORC после переворота — или второй ORC', 800, 780, 0, COL.dim, 28, 'middle', 600); show(g1, m('flip', 3));
+    const og = pol(p, 'ORC', 1230, Y, ORCC, { w: 110, h: 150, size: 28, ty: -34 }); put(og, { o: 0 }); show(og, m('flip', 3.5)); tw(og, { o: .4 }, m('flip', 3.5), .5);
+    line(p, 'разные структуры показывают по-разному', 1230, Y + 110, m('flip', 3.5), COL.dim, 24, 'middle', 600);
+    // free
+    swap(cap, 'белки-помощники уходят — двойное кольцо держится на ДНК', m('free'));
+    hide(c6, m('free'), .6); tw(orc, { y: Y - 220, o: 0 }, m('free', .2), 1.2, io); tw(og, { y: Y - 220, o: 0 }, m('free', .2), 1.2, io); tw(ct, { y: -320, o: 0 }, m('free'), 1);
+    hide(g1, m('free'), .4);
+  }],
+
+  ['hex', 'Двойной гексамер', (m) => {
+    const p = panel(0), c = cues('hex'), Y = 330, s = .9, W = 130 * s, H = 110 * s, DX = 860;
+    org(p, 'человек', .3);
+    const T1 = G(p), top = G(T1);
+    const db = dbl(top, DX, Y, null, { s }); put(db, { o: 0 }); show(db, .3);
+    path(top, `M${DX - 2 * W - 80} ${Y - 7}H${DX + 2 * W + 80}M${DX - 2 * W - 80} ${Y + 7}H${DX + 2 * W + 80}`, { stroke: COL.chalk, 'stroke-width': 5 });
+    const orc = pol(top, 'ORC', 330, Y, ORCC, { w: 110, h: 150, size: 28, ty: -34 }); show(orc, .5);
+    pill(top, 'голова к голове', COL.int, DX, 96, .6, 32);
+    const bad = G(top, { o: 0 }); line(bad, '«голова к хвосту»', DX, 660, 0, COL.dim, 30, 'middle', 700); const cr = crossX(bad, DX + 150, 650, .8); show(bad, c[1]);
+    line(top, 'конспект: ошибка', DX, 705, c[1] + 1, COL.dim, 24, 'middle', 600);
+    // nn
+    db.lightN(m('nn'));
+    arrowTo(top, DX - 40, Y - H - 40, DX - 4, Y - H - 40, COL.int, m('nn')); arrowTo(top, DX + 40, Y - H - 40, DX + 4, Y - H - 40, COL.int, m('nn'));
+    line(top, 'N-концы друг к другу', DX, Y - H - 66, m('nn', .3), COL.int, 28, 'middle', 700);
+    line(top, 'C-ярус: мотор, наружу', DX - 2 * W + 40, Y + H + 70, m('nn', 1.6), COL.chalk, 26, 'middle', 700); line(top, 'C-ярус: мотор, наружу', DX + 2 * W - 40, Y + H + 70, m('nn', 1.6), COL.chalk, 26, 'middle', 700);
+    // pre
+    const fr = mk('rect', { x: 230, y: Y - H - 12, width: 1010, height: 2 * H + 24, rx: 24, fill: 'none', stroke: COL.int, 'stroke-width': 4, 'stroke-dasharray': '12 8' }, top); put(fr, { o: 0 }); show(fr, m('pre'));
+    pill(top, 'pre-RC', COL.int, 400, Y - H - 12, m('pre', .3), 30);
+    // no
+    const pc = G(top, { o: 0 });
+    mk('ellipse', { cx: 1420, cy: Y - 40, rx: 26, ry: 34, fill: 'none', stroke: CDC, 'stroke-width': 3, 'stroke-dasharray': '7 5' }, pc); T(pc, 'Cdc45', { x: 1420, y: Y - 34, size: 15, fill: COL.dim, weight: 700, anchor: 'middle' });
+    mk('rect', { x: 1386, y: Y + 20, width: 68, height: 30, rx: 12, fill: 'none', stroke: GIN, 'stroke-width': 3, 'stroke-dasharray': '7 5' }, pc); T(pc, 'GINS', { x: 1420, y: Y + 42, size: 18, fill: COL.dim, weight: 700, anchor: 'middle' });
+    show(pc, m('no')); line(top, 'ещё не пришли', 1420, Y + 78, m('no', .5), COL.dim, 24, 'middle', 600);
+    pill(top, 'не хеликаза', NO, DX, 760, m('no', .3), 32);
+    // dormant
+    hide(T1, m('dorm', -.5), .6);
+    const D = G(p, { o: 0 }), Yd = 430; show(D, m('dorm', -.2));
+    line(D, 'на дуплексе много двойных гексамеров', 800, 200, m('dorm'), COL.chalk, 32, 'middle', 700);
+    const xs = [330, 560, 790, 1020, 1250], dbs = xs.map(x => dbl(D, x, Yd, null, { s: .3 }));
+    path(D, `M160 ${Yd - 5}H1440M160 ${Yd + 5}H1440`, { stroke: COL.chalk, 'stroke-width': 4 });
+    dbs.forEach((d, i) => { put(d, { o: 0 }); show(d, m('dorm', .3 + i * .15)); });
+    [1, 3, 4].forEach(i => dbs[i].tone(false, m('dorm', 1.2), .6));
+    [1, 3, 4].forEach(i => line(D, 'спит', xs[i], Yd + 80, m('dorm', 1.6), COL.dim, 24, 'middle', 600));
+    const vf = G(D, { x: 905, y: Yd, o: 0 });
+    path(vf, 'M-40 -50L0 0L-40 50', { stroke: COL.chalk, 'stroke-width': 6 }); path(vf, 'M0 0H60', { stroke: COL.chalk, 'stroke-width': 6 });
+    show(vf, m('dorm', 3)); const x2 = crossX(D, 905, Yd - 90, .6); put(x2, { o: 0 }); show(x2, m('dorm', 3.4));
+    line(D, 'рядом остановилась вилка', 905, Yd + 130, m('dorm', 3.4), NO, 26, 'middle', 700);
+    dbs[3].tone(true, m('dorm', 4.6), .8); pulseS(dbs[3], m('dorm', 4.6), 1.25);
+    line(D, 'ближайший спящий загорается', 1160, Yd - 130, m('dorm', 4.8), OK, 26, 'middle', 700);
+  }],
+
+  ['q2', 'Быстрая проверка', () => {
+    const p = panel(0), DX = 800, DY = 330, db = dbl(p, DX, DY, null, { s: 1 }); put(db, { o: 0 }); show(db, .3);
+    path(p, `M200 ${DY - 7}H1400M200 ${DY + 7}H1400`, { stroke: COL.chalk, 'stroke-width': 5 });
+    const orc = pol(p, 'ORC', 260, DY, ORCC, { w: 110, h: 150, size: 28, ty: -34 }); show(orc, .5);
+    S.picks = [{ el: db, box: db.box.N, label: 'N-ярусы' }, { el: db.L, box: db.box.CL, label: 'левый C-ярус' }, { el: db.R, box: db.box.CR, label: 'правый C-ярус' }, { el: orc, box: [205, DY - 75, 110, 150], label: 'ORC' }];
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-nn', prompt: ['Какими концами два кольца обращены друг к другу? Нажмите на эти ярусы.'],
+    build: pickEls(S.picks, 0, 'N-концами, «голова к голове»: N-ярусы в середине, моторные C-ярусы снаружи.',
+      i => i === 3 ? 'ORC — это не кольцо MCM.' : 'C-ярусы — это моторы, они снаружи.'),
+  }], done) }],
+
+  ['ddk', 'DDK: первая киназа', (m) => {
+    const p = panel(0), DX = 800, DY = 560, s = .75, W = 130 * s, H = 110 * s, c = cues('ddk');
+    org(p, 'дрожжи', .3);
+    const db = dbl(p, DX, DY, null, { s }); put(db, { o: 0 }); show(db, .3);
+    path(p, `M${DX - 2 * W - 80} ${DY - 6}H${DX + 2 * W + 80}M${DX - 2 * W - 80} ${DY + 6}H${DX + 2 * W + 80}`, { stroke: COL.chalk, 'stroke-width': 4 });
+    const tails = [[-80, 'Mcm4'], [-35, 'Mcm6'], [35, 'Mcm6'], [80, 'Mcm4']].map(([dx, nm], i) => {
+      const e = G(p, { x: DX + dx, y: DY - H }); path(e, 'M0 0C-8 -10 8 -20 0 -30C-8 -40 8 -48 0 -58', { stroke: PROT, 'stroke-width': 4 });
+      put(e, { o: 0 }); show(e, .6); return e;
+    });
+    line(p, 'двойной гексамер, вид сбоку; торчат хвосты Mcm4 и Mcm6', 800, 800, .8, COL.dim, 28, 'middle', 600);
+    pill(p, 'S-фаза: растут две киназы', COL.int, 800, 150, c[1], 30);
+    const k = kinase(p, 'Cdc7–Dbf4', 800, 210, null, { w: 250 }); put(k, { y: 150 });
+    show(k, m('ddk')); tw(k, { y: 280 }, m('ddk'), 1.2, out); const dk = pill(p, 'DDK', DDKC, 1030, 280, m('ddk', .6), 28); hide(dk, m('sld3', -.4), .5);
+    const ph = [[-80, 0], [-35, 1], [35, 2], [80, 3]].map(([dx, i]) => phos(p, DX + dx, DY - H - 62, m('ddk', 5 + i * .35)));
+    line(p, 'метки на хвостах Mcm4 и Mcm6', 800, 360, m('ddk', 5.4), COL.int, 28, 'middle', 700);
+    hide(k, m('sld3', -.4), .5);
+    const s3 = pol(p, 'Sld3', 770, 300, SLDC, { w: 150, h: 64, size: 28 }), s7 = pol(p, 'Sld7', 900, 300, SLDC, { w: 100, h: 64, size: 26 });
+    put(s3, { y: 220 }); show(s3, m('sld3')); tw(s3, { y: 300 }, m('sld3'), 1.2, out); put(s7, { y: 220 }); show(s7, m('sld3', .3)); tw(s7, { y: 300 }, m('sld3', .3), 1.2, out);
+    line(p, 'причал для Sld3', 800, 400, m('sld3', .8), COL.dim, 26, 'middle', 600);
+    const cd = G(p, { x: 770, y: 190, o: 0 }); mk('ellipse', { rx: 54, ry: 30, fill: mix(COL.board, CDC, .6), stroke: CDC, 'stroke-width': 3 }, cd); T(cd, 'Cdc45', { y: 8, size: 24, fill: COL.chalk, weight: 700, anchor: 'middle' });
+    show(cd, c[5]); tw(cd, { y: 235 }, c[5], 1, out);
+  }],
+
+  ['cdk', 'S-CDK и Dpb11', (m) => {
+    const p = panel(0), c = cues('cdk'), DX = 480, DY = 640, s = .55, H = 110 * s, W = 130 * s;
+    org(p, 'дрожжи', .3);
+    const db = dbl(p, DX, DY, null, { s }); put(db, { o: 0 }); show(db, .2);
+    path(p, `M${DX - 2 * W - 60} ${DY - 5}H${DX + 2 * W + 60}M${DX - 2 * W - 60} ${DY + 5}H${DX + 2 * W + 60}`, { stroke: COL.chalk, 'stroke-width': 4 });
+    const s3 = pol(p, 'Sld3', DX + 20, DY - H - 36, SLDC, { w: 130, h: 56, size: 26 }); show(s3, .4);
+    const cd = G(p, { x: 330, y: DY - H - 36, o: 0 }); mk('ellipse', { rx: 48, ry: 26, fill: mix(COL.board, CDC, .6), stroke: CDC, 'stroke-width': 3 }, cd); T(cd, 'Cdc45', { y: 8, size: 22, fill: COL.chalk, weight: 700, anchor: 'middle' }); show(cd, .5);
+    const s2 = pol(p, 'Sld2', 960, 540, SLDC, { w: 130, h: 56, size: 26 }); show(s2, .6);
+    const kc = kinase(p, 'Cdc28–Clb5/6', 700, 160, null, { w: 290, col: SCDKC }); show(kc, m('cdk', .3));
+    pill(p, 'S-CDK', SCDKC, 960, 160, m('cdk', .6), 26);
+    const oth = G(p, { o: 0 }); [0, 1, 2].forEach(i => { const e = pol(oth, 'другие мишени', 1330, 130 + i * 62, COL.dim, { w: 240, h: 48, size: 22 }); put(e, { o: .45 }); });
+    show(oth, m('cdk', 1)); tw(oth, { o: .5 }, m('cdk', 1), .5);
+    const ca = [arrowTo(p, 640, 198, 520, 508, COL.int, c[1]), arrowTo(p, 770, 198, 940, 504, COL.int, c[1] + .4)]; ca.forEach(e => hide(e, m('dpb', -.3), .5));
+    phos(p, DX + 100, DY - H - 36, c[1] + 1.2); phos(s2, 62, -34, c[1] + 1.6);
+    line(p, 'для запуска нужны только две мишени: Sld3 и Sld2', 800, 835, c[1] + .5, COL.chalk, 30, 'middle', 700);
+    // Dpb11
+    const dp = dpb11(p, 720, 400, null); put(dp, { o: 0 }); show(dp, m('dpb'));
+    arrowTo(p, DX + 100, DY - H - 56, dp.at(0)[0] - 6, dp.at(0)[1] + 18, SLDC, m('dpb', 1), true);
+    tw(s2, { x: 840, y: 530 }, m('dpb', 1.2), 1.4, io); arrowTo(p, 850, 502, dp.at(1)[0] + 6, dp.at(1)[1] + 18, SLDC, m('dpb', 2.6), true);
+    line(p, 'каркас Dpb11: держит Sld3 на кольце, присоединяет Sld2', 800, 780, c[3], COL.dim, 28, 'middle', 700);
+    // proof
+    const cx = crossX(p, 700, 160, .8); put(cx, { o: 0 }); show(cx, m('proof', 1.2));
+    infoCard(p, 960, 420, 560, 'опыт у дрожжей', [['Sld2 с имитацией фосфата'], ['Sld3, слитый с Dpb11']], COL.int, m('proof'));
+    pill(p, 'репликация идёт без CDK', OK, 1240, 660, m('proof', 1.6), 30);
+  }],
+
+  ['assemble', 'Сборка CMG', (m) => {
+    const p = panel(0), c = cues('assemble'), DX = 800, DY = 560, s = .75, W = 130 * s, H = 110 * s;
+    org(p, 'дрожжи', .3);
+    const db = dbl(p, DX, DY, null, { s }); put(db, { o: 0 }); show(db, .2);
+    path(p, `M${DX - 2 * W - 140} ${DY - 6}H${DX + 2 * W + 140}M${DX - 2 * W - 140} ${DY + 6}H${DX + 2 * W + 140}`, { stroke: COL.chalk, 'stroke-width': 4 });
+    const s3 = pol(p, 'Sld3', 610, 340, SLDC, { w: 130, h: 56, size: 26 }); show(s3, .3);
+    const cd = [0, 1].map(i => { const e = G(p, { x: 610, y: 280, o: 0 }); mk('ellipse', { rx: 48, ry: 26, fill: mix(COL.board, CDC, .6), stroke: CDC, 'stroke-width': 3 }, e); T(e, 'Cdc45', { y: 8, size: 22, fill: COL.chalk, weight: 700, anchor: 'middle' }); return e; });
+    show(cd[0], .4);
+    const sd = pol(p, 'Sld2–Dpb11', 1000, 190, DPBC, { w: 250, h: 64, size: 26 }); put(sd, { y: 110 }); show(sd, m('carry', -.3)); tw(sd, { y: 190 }, m('carry', -.3), 1, out);
+    const gs = [0, 1].map(i => { const e = G(p, { x: 960 + i * 80, y: 262, o: 0 }); [[-12, -9], [12, -9], [-12, 9], [12, 9]].forEach(([cx, cy]) => mk('circle', { cx, cy, r: 9, fill: mix(COL.board, GIN, .6), stroke: GIN, 'stroke-width': 2.5 }, e)); T(e, 'GINS', { y: 34, size: 18, fill: GIN, weight: 700, anchor: 'middle' }); return e; });
+    const pe = [pol(p, 'Pol ε', 1160, 310, PE, { w: 110, h: 46, size: 24 }), pol(p, 'Pol ε', 1160, 310, PE, { w: 110, h: 46, size: 24 })];
+    show(gs[0], m('carry', .6)); show(gs[1], m('carry', .6)); show(pe[0], m('carry', 1));
+    const pre = line(p, 'комплекс перед инициацией', 1000, 390, m('carry', 2.4), COL.dim, 26, 'middle', 700);
+    hide(pre, m('cmg'), .4);
+    // cmg: Cdc45 and GINS on both rings, a Pol ε at each outer end
+    const px = [DX - W, DX + W];
+    show(cd[1], m('cmg'));
+    [0, 1].forEach(i => {
+      tw(cd[i], { x: px[i] + (i ? 40 : -40), y: DY - H - 30 }, m('cmg', .2), 1.4, io);
+      tw(gs[i], { x: px[i] + (i ? -36 : 36), y: DY - H - 40 }, m('cmg', .2), 1.4, io);
+      pill(p, 'CMG', COL.int, px[i], DY + H + 48, m('cmg', 1.8 + i * .3), 30);
+    });
+    show(pe[1], m('cmg', .3));
+    tw(pe[0], { x: DX + 2 * W + 90, y: DY }, m('cmg', .2), 1.4, io); tw(pe[1], { x: DX - 2 * W - 90, y: DY }, m('cmg', .2), 1.4, io);
+    const cap = line(p, 'две CMG: на каждом кольце свои Cdc45 и GINS', 800, 810, m('cmg', 1.2), COL.chalk, 30, 'middle', 700);
+    // leave
+    [s3, sd].forEach(e => tw(e, { y: e._st.y - 120, o: 0 }, m('leave'), 1.4, io));
+    pill(p, 'Sld2, Sld3, Dpb11 не входят в CMG', COL.int, 800, 150, m('leave', .3), 30);
+    // Mcm10
+    const m10 = pol(p, 'Mcm10', DX, DY + 190, M10C, { w: 170, h: 56, size: 26 }); put(m10, { y: DY + 270 }); show(m10, m('mcm10')); tw(m10, { y: DY + 190 }, m('mcm10'), 1, out);
+    const lens = path(p, `M${DX - 45} ${DY}C${DX - 20} ${DY - 30} ${DX + 20} ${DY - 30} ${DX + 45} ${DY}C${DX + 20} ${DY + 30} ${DX - 20} ${DY + 30} ${DX - 45} ${DY}`, { stroke: COL.chalk, 'stroke-width': 4, fill: COL.board }, { o: 0 }); show(lens, m('mcm10', .8));
+    swap(cap, 'Mcm10 помогает начать расплетание: первые пары оснований расходятся', m('mcm10'));
+  }],
+
+  ['q3', 'Быстрая проверка', () => {
+    const p = panel(0), L = [['Cdc45', 'часть CMG'], ['GINS', 'часть CMG'], ['Dpb11', 'организатор'], ['Pol ε', 'полимераза']];
+    org(p, 'дрожжи', .3);
+    line(p, 'готовый CMG на двойном гексамере', 800, 170, .3, COL.dim, 30, 'middle', 700);
+    S.picks = L.map(([t], i) => { const g = modelCard(p, 280 + i * 347, 360, t, null, COL.chalk, .5 + i * .15, { w: 300, h: 130 }); return { el: g, box: g.box, label: t }; });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-dpb', prompt: ['Какой белок не входит в готовый CMG? Нажмите на него.'],
+    build: pickEls(S.picks, 2, 'Dpb11 — организатор сборки: после запуска он уходит, в CMG его нет.',
+      i => i === 3 ? 'Pol ε остаётся с CMG и строит лидирующую цепь.' : 'Cdc45 и GINS — части CMG.'),
+  }], done) }],
+
+  ['human', 'У человека имена другие', (m) => {
+    const p = panel(0), c = cues('human');
+    org(p, 'человек', .3);
+    const tb = cmpTable(p, 800, 250, [['Cdc7–Dbf4 (DDK)', 'CDC7 + активатор'], ['Cdc28–Clb5/6 (S-CDK)', 'циклины E, A + CDK2'], ['Sld3', 'Treslin'], ['Dpb11', 'TopBP1'], ['Sld2', 'RecQL4 · менее надёжно'], ['GINS', 'GINS · доставляет DONSON'], ['Cdc45, GINS, Pol ε', 'те же имена']], null, { dy: 78, w: 500 });
+    show(tb.head, .4);
+    [[0, 'kin', 0], [1, 'kin', 3], [2, 'tre', 0], [3, 'tre', 1.2], [4, 'recq', 0], [5, 'recq', 4.2], [6, 'same', 0]].forEach(([i, mk2, o]) => show(tb.row[i], m(mk2, o)));
+    const a = pill(p, 'ACS', ORG['человек'], 1010, 840, c[6], 28), cA = crossX(p, 1080, 840, .6); put(cA, { o: 0 }); show(cA, c[6] + .5);
+    const b = pill(p, 'Sld2, Sld3', ORG['человек'], 1240, 840, c[6] + .8, 28), cB = crossX(p, 1355, 840, .6); put(cB, { o: 0 }); show(cB, c[6] + 1.3);
+    line(p, 'у человека такого нет:', 600, 850, c[6] - .2, COL.dim, 26, 'start', 600);
+  }],
+
+  ['split', 'Две вилки', (m) => {
+    const p = panel(0), c = cues('split'), PX = 800, PY = 390, s = .55, W = 130 * s, H = 110 * s;
+    const A = G(p), pb = passBy(A, PX, PY, null, { s });
+    put(pb, { o: 0 }); show(pb, .5);
+    const l1 = line(A, 'две CMG на одном дуплексе', PX, 130, m('melt'), COL.chalk, 32, 'middle', 700);
+    pb.go({ v: 30 }, m('melt', 3.5), 1.6);
+    const l2 = line(A, 'дуплекс плавится между кольцами', PX, 600, m('melt', 3.6), COL.dim, 28, 'middle', 700); hide(l2, m('opp', -.3), .4);
+    // opposite
+    pb.go({ v: 64 }, m('opp'), 1.6);
+    swap(l1, 'кольца на разных цепях, ориентация противоположная', m('opp'));
+    const ar1 = arrowTo(A, PX - 110, PY - 64 - H - 28, PX + 30, PY - 64 - H - 28, COL.int, m('opp', 1.8)), ar2 = arrowTo(A, PX + 110, PY + 64 + H + 28, PX - 30, PY + 64 + H + 28, COL.int, m('opp', 1.8));
+    line(A, 'N-ярус вперёд', PX - 30, PY - 64 - H - 50, m('opp', 2), COL.int, 26, 'middle', 700); line(A, 'N-ярус вперёд', PX + 30, PY + 64 + H + 72, m('opp', 2), COL.int, 26, 'middle', 700);
+    line(A, 'лидирующая матрица', 330, PY - 64 - 22, m('opp', 3.2), COL.chalk, 24, 'middle', 600); line(A, 'лидирующая матрица', 1270, PY + 64 + 48, m('opp', 4.2), COL.chalk, 24, 'middle', 600);
+    // pass
+    [ar1, ar2].forEach(e => hide(e, m('pass') - .3, .4));
+    hide(l1, m('pass', -.3), .4);
+    pb.go({ k: 300 }, m('pass'), 6);
+    pill(A, 'каждая CMG идёт N-ярусом вперёд', COL.int, PX, 120, m('pass', .3), 30);
+    line(A, 'и проходит мимо соседки по другой цепи', PX, 720, m('pass', 3), COL.chalk, 30, 'middle', 700);
+    // two forks
+    hide(A, m('two', -.4), .5);
+    const B = G(p, { o: 0 }), Y = 340, O = 800, TIP = 380, K = .5, fo = { K, dist: 100, back: 380, spread: 130, A: 26, P: 100, n: 6, lag: 220, xEnd: TIP + 340 };
+    const fr = [[O + 190, O + 100, 24]];
+    const R = ringFork(B, O + TIP, Y, { ...fo, lead: O, fr, xEnd: O + TIP + 300 });
+    const Lg = G(B, { x: O, y: Y, r: 180 }), Lf = ringFork(Lg, TIP, 0, { ...fo, lead: 0, fr: [[190, 100, 24]], xEnd: TIP + 300 });
+    R.tag('CMG', 0, -78, COL.int, 26);
+    show(B, m('two', -.2));
+    const pe = pol(R.top, 'Pol ε', O + TIP - 250, R.fk.rail(-1, O + TIP - 250) - 56, PE, { w: 110, h: 46, size: 24 }); show(pe, m('two', 2));
+    const RP = mix(PROT, COL.chalk, .45), rpa = G(B, { o: 0 });
+    [150, 195, 240, 285].forEach(x => mk('circle', { cx: O + TIP - x - 190, cy: R.fk.rail(1, O + TIP - x - 190), r: 12, fill: mix(COL.board, RP, .5), stroke: RP, 'stroke-width': 2.5 }, rpa));
+    const chips = [['RPA', RP], ['Pol α: праймер', PA], ['PCNA + RFC', COL.whole], ['Pol δ / ε', PD]];
+    chips.forEach(([t, col], i) => pill(B, t, col, 330 + i * 300, 640, c[6] + 1.2 + i * 2.8, 28));
+    show(rpa, c[6] + 1.2);
+    pill(B, 'две вилки, как от oriC', COL.int, 800, 760, c[7], 32);
+    line(B, 'одна вилка', O + TIP, Y + 260, c[5], COL.dim, 24, 'middle', 600); line(B, 'вторая вилка', O - TIP, Y + 260, c[5], COL.dim, 24, 'middle', 600);
+  }],
+
+  ['proof', 'Как это выяснили', (m) => {
+    const p = panel(0), c = cues('proof');
+    const Ld = G(p), Fd = G(p, { o: 0 });
+    yearTag(Ld, '2009', 'Ремус и соавторы (Remus)', .3);
+    const tb = tube(Ld, 520, 230, .4, { w: 160, h: 360, label: 'пробирка' });
+    tb.fill(110, 350, COL.whole, .7, .15);
+    const items = [['ORC', ORCC], ['Cdc6', C6C], ['Cdt1–MCM2–7', CT1C], ['ДНК', COL.chalk], ['АТФ', COL.int]];
+    const gs = items.map(([t, col], i) => pill(Ld, t, col, 250, 260 + i * 62, m('load', .3 + i * .5), 26));
+    gs.forEach((e, i) => tw(e, { x: 520, y: 300 + i * 30, o: 0 }, m('load', 3.6 + i * .15), .9, io));
+    const salt = mk('rect', { x: 445, y: 240, width: 150, height: 28, rx: 14, fill: COL.nat, 'fill-opacity': .5 }, Ld); put(salt, { o: 0 });
+    show(salt, c[2] + .8); tw(salt, { y: 440 }, c[2] + .8, 2.6, io); hide(salt, c[2] + 3.4);
+    pill(Ld, 'соль ≈ 0,5 М', COL.nat, 800, 330, c[2] + .8, 30);
+    [['ORC', ORCC], ['Cdc6', C6C], ['Cdt1', CT1C]].forEach(([t, col], i) => {
+      const e = pill(Ld, t, col, 520, 440 + i * 26, null, 24); show(e, c[2] + 1.2);
+      tw(e, { x: 760 + i * 40, y: 450 + i * 40, o: 0 }, c[2] + 2.2 + i * .2, 1.4, io);
+    });
+    const dd = dbl(Ld, 1150, 440, null, { s: .55 }); put(dd, { o: 0 }); show(dd, c[2] - .2);
+    const dl = path(Ld, 'M960 433H1340M960 447H1340', { stroke: COL.chalk, 'stroke-width': 4 }, { o: 0 }); show(dl, c[2] - .2);
+    line(Ld, 'двойные гексамеры устойчивы к соли', 1150, 570, c[2] + .4, COL.chalk, 30, 'middle', 700);
+    line(Ld, 'белки-помощники смыты, замкнутые кольца остаются', 1150, 620, c[2] + 3.2, COL.dim, 28, 'middle', 600);
+    hide(Ld, m('fire', -.4), .5);
+    // 2015
+    show(Fd, m('fire', -.2));
+    yearTag(Fd, '2015', 'Йилс и соавторы (Yeeles)', 0);
+    const d2 = dbl(Fd, 800, 480, null, { s: .5 });
+    path(Fd, `M300 ${480 - 4}H1300M300 ${480 + 4}H1300`, { stroke: COL.chalk, 'stroke-width': 4 });
+    ['DDK', 'S-CDK', '≈ 40 полипептидов'].forEach((t, i) => pill(Fd, t, [DDKC, SCDKC, COL.dim][i], 560 + i * 240, 270, m('fire', .4 + i * .5), 28));
+    arrowTo(Fd, 640, 380, 320, 380, DNA, m('fire', 3)); arrowTo(Fd, 960, 380, 1280, 380, DNA, m('fire', 3));
+    line(Fd, 'две вилки в обе стороны от ориджина', 800, 700, m('fire', 3.4), COL.chalk, 32, 'middle', 700);
+    line(Fd, 'очищенные белки дрожжей, без экстракта клетки', 800, 750, m('fire', 4.4), COL.dim, 26, 'middle', 600);
+  }],
+
+  ['why', 'Почему не все сразу', (m) => {
+    const p = panel(0), c = cues('why'), A = G(p), B = G(p, { o: 0 });
+    line(A, 'если включить все 40 000 ориджинов сразу', 800, 190, m('calc'), COL.dim, 32, 'middle', 700);
+    const b1 = mk('rect', { x: 300, y: 260, width: 0, height: 44, rx: 12, fill: COL.int }, A), b2 = mk('rect', { x: 300, y: 380, width: 0, height: 44, rx: 12, fill: DNA }, A);
+    prog(q => b1.setAttribute('width', 40 * q), m('calc', .6), .8, io); prog(q => b2.setAttribute('width', 480 * q), m('calc', 3.2), 1.8, io);
+    line(A, '40 минут', 370, 293, m('calc', .8), COL.int, 32, 'start', 700); line(A, 'S-фаза ≈ 8 часов', 800, 413, m('calc', 4.2), DNA, 32, 'start', 700);
+    pill(A, 'в 12 раз дольше', COL.chalk, 1230, 395, m('calc', 5.4), 30);
+    // few factors
+    hide(A, m('few', -.4), .5); show(B, m('few', -.2));
+    const Y = 480, xs = Array.from({ length: 12 }, (_, i) => 200 + i * 108), grp = [0, 1, 2, 1, 0, 2, 1, 0, 2, 1, 2, 0];
+    path(B, `M120 ${Y}H1480`, { stroke: COL.chalk, 'stroke-width': 6 });
+    const dots = xs.map(x => mk('circle', { cx: x, cy: Y, r: 15, fill: CARD, stroke: COL.dim, 'stroke-width': 4 }, B));
+    const cols = [COL.int, COL.nat, COL.whole], times = [m('few', 3.2), m('few', 6.2), m('few', 9.2)];
+    dots.forEach((e, i) => tw(e, { c_fill: cols[grp[i]], c_stroke: cols[grp[i]] }, times[grp[i]], .5));
+    const fac = pol(B, 'Sld3, Sld2, Dpb11…', xs[0], Y - 120, COL.int, { w: 290, h: 56, size: 26 });
+    show(fac, m('few', 1));
+    [[0, 0], [4, 1], [7, 2], [3, 3], [1, 4], [6, 5], [10, 6], [5, 7]].forEach(([i], k) => { if (k > 0) tw(fac, { x: xs[i] }, m('few', 1.5 + k * 1.1), .8, io); });
+    line(B, 'пусковых факторов меньше, чем ориджинов: они переходят от одного к другому', 800, 250, m('few'), COL.chalk, 30, 'middle', 700);
+    [['ранние', 0, COL.int], ['средние', 1, COL.nat], ['поздние', 2, COL.whole]].forEach(([t, g, col]) => { pill(B, t, col, 520 + g * 280, 640, times[g], 28); });
+    line(B, 'ориджины загораются волнами', 800, 760, c[4], COL.dim, 30, 'middle', 700);
+  }],
+
+  ['wrap', 'Итоги', (m) => {
+    numbered(panel(0), [
+      ['лицензирование в G1, CDK мало: ORC, Cdc6, Cdt1 → двойной гексамер (pre-RC), он не хеликаза', 'w1'],
+      ['запуск в S-фазе: DDK метит MCM, S-CDK — Sld3 и Sld2, Dpb11 собирает Cdc45, GINS, Pol ε → CMG', 'w2'],
+      ['голова к голове: кольца противоположны, CMG идёт N-ярусом вперёд, две вилки', 'w3'],
+      ['ориджины включаются группами: пусковых факторов мало', 'w4'],
+    ], m, 230, 150, 28);
+  }],
+
+  ['final1', 'Практика главы', () => { panel(0); }, { ask: done => quiz(SCREEN, [{ id: 'p-num', prompt: ['Впишите числа.'], build: blanks(P_NUM) }], done, 'Практика главы   1 из 5') }],
+  ['final2', 'Практика главы', () => {}, { ask: done => quiz(SCREEN, [{ id: 'p-tf', prompt: ['Верно или неверно?'], build: grid(P_TF, TF, { multi: false, text: true }) }], done, 'Практика главы   2 из 5') }],
+  ['final3', 'Практика главы', () => {}, { ask: done => quiz(SCREEN, [{ id: 'p-stage', prompt: ['Лицензирование или запуск? Отнесите событие к своему этапу.'], build: grid(P_STAGE, SCOLS, { multi: false, text: true }) }], done, 'Практика главы   3 из 5') }],
+  ['final4', 'Практика главы', () => {}, { ask: done => quiz(SCREEN, [{ id: 'p-order', prompt: ['Расставьте шаги загрузки по порядку.'], build: grid(P_ORDER, NCOLS5, { multi: false, text: true }) }], done, 'Практика главы   4 из 5') }],
+  ['final5', 'Практика главы', () => {}, { ask: done => quiz(SCREEN, [{ id: 'p-pair', prompt: ['Соотнесите дрожжевой белок и человеческий.'], build: grid(P_PAIR, PCOLS, { multi: false, text: true }) }], done, 'Практика главы   5 из 5') }],
+  ['finish', 'Готово', () => {}, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+/* ---------- question data ---------- */
+const P_NUM = [
+  { parts: ['6,4·10⁹ / 4000 = ', { box: '1600000' }, ' мин'], why: '6,4·10⁹ / 4000 = 1,6·10⁶ минут, то есть около трёх лет.', hint: 'Впишите число целиком: 1,6·10⁶ — это 1 600 000.' },
+  { parts: ['1 600 000 / 40 000 = ', { box: '40' }, ' мин'], why: '1,6·10⁶ / 40 000 = 40 минут при одновременном запуске всех ориджинов.', hint: 'Разделите минуты на число ориджинов.' },
+  { parts: ['480 / 40 = ', { box: '12' }, ' раз'], why: 'S-фаза 8 часов = 480 минут: она в 12 раз длиннее 40 минут.', hint: '8 часов = 480 минут.' },
+  { parts: ['12,1·10⁶ / 400 ≈ ', { box: '30' }, ' т.п.н.'], test: v => v[0] >= 29 && v[0] <= 31, why: '12,1 млн п.н. генома дрожжей на 400 ориджинов — около 30 т.п.н. между ними.', hint: 'Разделите длину генома дрожжей на число ориджинов и ответьте в тысячах пар нуклеотидов.' },
+];
+const P_TF = [
+  { parts: ['В G1 MCM2–7 работает как хеликаза.'], ans: ['f'], why: 'В G1 кольцо замкнуто вокруг дуплекса и ничего не расплетает.' },
+  { parts: ['ORC человека узнаёт последовательность ACS.'], ans: ['f'], why: 'ACS — у почкующихся дрожжей; у человека место задаёт открытый хроматин.' },
+  { parts: ['Cdc6 и Cdt1 помогают посадить MCM2–7 на дуплекс.'], ans: ['t'], why: 'Cdc6 замыкает платформу, Cdt1 приносит кольцо; потом оба уходят.' },
+  { parts: ['Кольца двойного гексамера соединены C-концами.'], ans: ['f'], why: 'N-концами, «голова к голове»; моторные C-ярусы смотрят наружу.' },
+  { parts: ['Из-за противоположной ориентации колец две CMG оказываются на разных цепях и проходят мимо друг друга.'], ans: ['t'], why: 'Каждая CMG охватывает свою лидирующую матрицу и идёт N-ярусом вперёд.' },
+  { parts: ['Sld2, Sld3 и Dpb11 входят в готовый CMG.'], ans: ['f'], why: 'Это организаторы сборки: CMG собран, и они уходят.' },
+  { parts: ['Для запуска у дрожжей нужны все мишени CDK.'], ans: ['f'], why: 'Нужны только две: Sld2 и Sld3.' },
+];
+const SCOLS = [['l', 'Лицензирование', null, '1'], ['f', 'Запуск', null, '2']];
+const P_STAGE = [
+  ['CDK мало', 'l', 'Лицензирование идёт, пока CDK мало.'],
+  ['CDK много', 'f', 'Запуск требует много CDK, это S-фаза.'],
+  ['ORC садится на ДНК', 'l', 'Это первый шаг загрузки.'],
+  ['Cdt1 приносит MCM2–7', 'l', 'Загрузка кольца: лицензирование.'],
+  ['DDK фосфорилирует Mcm4 и Mcm6', 'f', 'Это запуск: киназа метит хвосты в S-фазе.'],
+  ['Cdc45 и GINS присоединяются к MCM2–7', 'f', 'Так кольцо становится CMG: запуск.'],
+  ['Получается pre-RC', 'l', 'pre-RC — результат лицензирования.'],
+].map(([s, a, w]) => ({ parts: [s], ans: [a], why: w }));
+const NCOLS5 = [1, 2, 3, 4, 5].map(i => [String(i), `${i}-й`, null, String(i)]);
+const P_ORDER = [
+  { parts: ['Cdc6 и Cdt1 уходят, кольцо замыкается'], ans: ['4'], why: 'Помощники уходят, когда кольцо уже на ДНК.' },
+  { parts: ['ORC садится на ДНК'], ans: ['1'], why: 'С этого загрузка начинается.' },
+  { parts: ['Садится второй гексамер, головой к голове'], ans: ['5'], why: 'Второе кольцо — последний шаг.' },
+  { parts: ['Cdt1 приносит MCM2–7'], ans: ['3'], why: 'Кольцо приходит на готовую платформу.' },
+  { parts: ['Cdc6 присоединяется к ORC'], ans: ['2'], why: 'Cdc6 замыкает ORC в платформу.' },
+];
+const PCOLS = [['a', 'Treslin', null, '1'], ['b', 'TopBP1', null, '2'], ['c', 'CDC7–DBF4', null, '3'], ['d', 'cyclin E/A–CDK2', null, '4']];
+const P_PAIR = [
+  ['Dpb11', 'b', 'Dpb11 соответствует TopBP1.'],
+  ['Cdc28–Clb5', 'd', 'S-CDK человека: циклины E и A с CDK2.'],
+  ['Sld3', 'a', 'Sld3 соответствует Treslin.'],
+  ['Cdc7–Dbf4', 'c', 'DDK человека: CDC7 с активатором DBF4.'],
+].map(([s, a, w]) => ({ parts: [s], ans: [a], why: w }));
+boot();
+</script>
+</body>
+</html>
