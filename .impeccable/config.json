@@ -101,6 +101,15 @@
         ],
         "createdAt": "2026-10-15T22:26:52.777Z",
         "reason": "user confirmed 2026-10-14: keep card side accent as is"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "ch17/index.html"
+        ],
+        "createdAt": "2026-10-15T23:00:00.494Z",
+        "reason": "user confirmed 2026-10-14: keep card side accent as is"
       }
     ]
   }

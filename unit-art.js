@@ -45,5 +45,12 @@
           P(arc(x1, x2, 84, -h * 2 + 12)) + P(arc(x1, x2, 96, h * 2 - 12))).join('') +
         eyes.map(([x1, x2], j) => `<circle class="cell" style="--j:${[2, 0, 3, 1][j]}" cx="${(x1 + x2) / 2}" cy="90" r="6" fill="currentColor" stroke="none"/>`).join(''));
     })(),
+    // Старт и клеточный цикл: двойное кольцо CMG на ориджине расходится в две стороны, между кольцами раскрывается пузырь.
+    reset(
+      P('M230 84H310M490 84H575', 'a') + P('M230 96H310M490 96H575', 'a') +
+      `<g class="bub">${P('M310 84C345 84 350 52 400 52C450 52 455 84 490 84') + P('M310 96C345 96 350 128 400 128C450 128 455 96 490 96')}</g>` +
+      `<ellipse class="t cmgl" style="--k:${k++}" cx="392" cy="90" rx="8" ry="27" stroke-width="4"/>` +
+      `<ellipse class="t cmgr" style="--k:${k++}" cx="408" cy="90" rx="8" ry="27" stroke-width="4"/>` +
+      Tx(400, 168, 'ori', 20, 'a faint', 'middle')),
   ];
 })();
