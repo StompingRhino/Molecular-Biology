@@ -128,6 +128,33 @@
         ],
         "createdAt": "2026-10-16T00:23:32.437Z",
         "reason": "user confirmed 2026-10-14: keep card side accent as is"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "ch20/index.html"
+        ],
+        "createdAt": "2026-10-16T00:42:05.072Z",
+        "reason": "user confirmed 2026-10-14: keep card side accent as is"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "ch21/index.html"
+        ],
+        "createdAt": "2026-10-16T01:09:14.894Z",
+        "reason": "user confirmed 2026-10-14: keep card side accent as is"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "ch22/index.html"
+        ],
+        "createdAt": "2026-10-16T01:38:28.599Z",
+        "reason": "user confirmed 2026-10-14: keep card side accent as is"
       }
     ]
   }

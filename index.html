@@ -151,6 +151,11 @@ main#contents { padding-bottom: 80px; }
 @keyframes split-r { 0%, 12%, 100% { transform: none; } 55%, 85% { transform: translateX(80px); } }
 .seen .unit-art .bub { transform-box: view-box; transform-origin: 400px 90px; animation: bub 5s ease-in-out 2s infinite; }
 @keyframes bub { 0%, 12%, 100% { transform: scaleX(.08); } 55%, 85% { transform: scaleX(1); } }
+.unit-art .tl-b { opacity: 0; }
+.seen .unit-art .tl-a { animation: tl-a 6s ease-in-out 2.4s infinite; }
+.seen .unit-art .tl-b { animation: tl-b 6s ease-in-out 2.4s infinite; }
+@keyframes tl-a { 0%, 20%, 90%, 100% { opacity: 1; } 35%, 75% { opacity: 0; } }
+@keyframes tl-b { 0%, 20%, 90%, 100% { opacity: 0; } 35%, 75% { opacity: 1; } }
 .unit h2 span { font: 600 14px var(--ui); letter-spacing: .14em; text-transform: uppercase; color: var(--c); white-space: nowrap; }
 .ch.soon { opacity: .4; pointer-events: none; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 12px; }
@@ -228,6 +233,7 @@ const UNITS = [   // [unit title, [[chapter title, minutes], ...]]; chapters are
   ['Репликация у прокариот', [['Как копируется ДНК: три модели и один опыт', 10], ['Репликативная вилка', 13], ['ДНК-полимеразы кишечной палочки', 12], ['Скользящий зажим и хеликаза', 13], ['Реплисома и модель тромбона', 14], ['Старт в oriC и вилка целиком', 13]]],
   ['Эукариотическая вилка', [['Эукариоты против бактерий: что общего и что иначе', 14], ['ДНК-полимеразы эукариот', 17], ['PCNA и RFC', 18], ['Загрузка зажима и переключение полимераз', 17], ['Созревание фрагментов Оказаки', 13]]],
   ['Старт и клеточный цикл', [['Хеликаза CMG', 12], ['Лицензирование и запуск ориджина', 13], ['Один раз за цикл: геминин, CDK, чекпойнты', 13]]],
+  ['Концы хромосом', [['Проблема концов, теломеры и слияние хромосом', 13], ['Теломераза и почему она у всех разная', 13], ['Итог: прокариоты и эукариоты бок о бок', 13]]],
 ];
 const HUES = ['#f4a48c', '#86c9e8', '#f3c95c', '#e8a0c8', '#8fd6b0', '#bba8ee', '#f0b45a'];
 const id = n => 'ch' + String(n).padStart(2, '0');

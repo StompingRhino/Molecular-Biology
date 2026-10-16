@@ -1,0 +1,874 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Теломераза и почему она у всех разная — ДНК и её копирование</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d2b27'/%3E%3Cpath d='M12 24H52M12 34H52' stroke='%23ece8dc' stroke-width='6'/%3E%3Cpath d='M12 44H52' stroke='%23f0b45a' stroke-width='6'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../lib/engine.css">
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<!-- impeccable ignore-value side-tab: the card side accent in ../lib/engine.css is kept on purpose (owner confirmed 2026-10-14) -->
+<script src="../lib/engine.js"></script>
+<script src="../lib/bio.js"></script>
+<script src="audio/ru/timings.js"></script>
+<script>
+'use strict';
+const CHAPTER = { number: 21, title: 'Теломераза и почему она у всех разная', minutes: 13, language: 'ru', next: '../ch22/' };
+
+/* ---------- chapter drawing helpers (shared ones: lib/bio.js — hBracket, arrowTo, pill, colorLine, numbered, enzyme, polymerase, onOff) ---------- */
+const GC = COL.int, CC = COL.irr;                 // telomere strands: G-rich yellow (like base G), C-rich green (like base C)
+const PA = mix(PROT, COL.nat, .6), PD = PROT;     // Pol α, Pol δ: the same pinks in every scene (copy from chapter 15)
+const line = (p, str, x, y, t0, fill = COL.chalk, size = 28, anchor = 'start', weight = 600) => say(p, str, x, y, t0, { size, fill, anchor, weight });
+const crossX = (p, x, y, k = 1, c = NO) => { const g = G(p, { x, y, s: k }); path(g, 'M-26 -26L26 26M26 -26L-26 26', { stroke: c, 'stroke-width': 8 }); return g; };
+const swap = (e, str, t) => prog(() => { e.textContent = str; }, t, .01, lin);
+const pulseS = (e, t, k = 1.25) => { const s0 = e._st.s; tw(e, { s: s0 * k }, t, .22, out); tw(e, { s: s0 }, t + .22, .4); };
+const cues = id => TIMINGS[id].cues.map(c => c[0]);
+const lerp = (a, b, q) => a + (b - a) * q;
+const xo = (p, x, y, t, k = .8) => { const g = crossX(p, x, y, k); put(g, { o: 0 }); show(g, t); return g; };
+// a card with a title and a sub-line (.box for pickEls; copy from chapter 19)
+function modelCard(p, x, y, title, sub, col, t0, { w = 340, h = 120 } = {}) {
+  const g = G(p, { x, y, o: 0 });
+  mk('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: 20, fill: CARD, stroke: col, 'stroke-width': 3 }, g);
+  T(g, title, { y: sub ? -6 : 10, size: 30, fill: COL.chalk, weight: 700, anchor: 'middle' });
+  if (sub) T(g, sub, { y: 34, size: 24, fill: COL.dim, weight: 600, anchor: 'middle' });
+  g.box = [x - w / 2, y - h / 2, w, h];
+  if (t0 != null) show(g, t0);
+  return g;
+}
+// pick several stage objects (copy from chapter 13)
+const pickMulti = (items, rights, yes, no) => (body, api) => {
+  const L = qlayer();
+  let locked = false, cur = -1, got = 0;
+  const hits = items.map((it, i) => {
+    const [x, y, w, hh] = it.box, g = G(L);
+    g.classList.add('hit'); g.setAttribute('tabindex', 0); g.setAttribute('role', 'button'); g.setAttribute('aria-label', it.label);
+    mk('rect', { class: 'ring', x, y, width: w, height: hh, rx: 12 }, g);
+    const act = () => {
+      if (locked || g.classList.contains('good')) return;
+      if (rights.includes(i)) { g.classList.add('good'); g.classList.remove('bad'); if (++got === rights.length) api.grade(true, yes); }
+      else { g.classList.add('bad'); shakeFx(it.el); api.grade(false, no(i)); }
+    };
+    g.addEventListener('click', act);
+    keyAct(g, act);
+    return g;
+  });
+  return {
+    reveal() { hits.forEach((g, i) => rights.includes(i) && g.classList.add('good')); return yes; },
+    lock() { locked = true; },
+    hint: [kbd('↑'), kbd('↓'), ' выбор, ', kbd('Enter'), ' нажать или щёлкните'],
+    key(e) {
+      const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+      if (!d || locked) return false;
+      cur = cur < 0 ? (d > 0 ? 0 : hits.length - 1) : (cur + d + hits.length) % hits.length;
+      hits[cur].focus();
+      return true;
+    },
+  };
+};
+// a polymerase / protein block in its own pink, .lit(t, on) (copy from chapter 15)
+function pol(p, label, x, y, col, { w = 200, h = 80, size = 30 } = {}) {
+  const g = G(p, { x, y, o: 0 });
+  g.r = mk('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: Math.min(26, h / 2), fill: mix(COL.board, col, .4), stroke: col, 'stroke-width': 3 }, g);
+  T(g, label, { y: size * .36, size, fill: COL.chalk, weight: 700, anchor: 'middle' });
+  g.lit = (t, on = true) => tw(g.r, { c_stroke: on ? COL.int : col, c_fill: on ? mix(COL.board, COL.int, .3) : mix(COL.board, col, .4) }, t, .4);
+  return g;
+}
+// step bar of the telomerase cycle: chip k is lit (copy from chapter 15, three steps, centred)
+const STEPS3 = ['связывание', 'удлинение', 'транслокация'];
+function stepBar(p, k, t0, L = STEPS3) {
+  const g = G(p, { o: 0 });
+  L.forEach((s, i) => {
+    const x = 800 + (i - (L.length - 1) / 2) * 400, on = i === k;
+    mk('rect', { x: x - 180, y: 62, width: 360, height: 48, rx: 24, fill: on ? mix(COL.board, COL.int, .3) : CARD, stroke: on ? COL.int : COL.faint, 'stroke-width': on ? 3 : 2 }, g);
+    T(g, `${i + 1}  ${s}`, { x, y: 95, size: 26, fill: on ? COL.int : COL.dim, weight: 700, anchor: 'middle' });
+  });
+  if (t0 != null) show(g, t0);
+  return g;
+}
+/* chrom(p, x, y, L, {cen, caps}) — a chromosome as a rod of length L centred on (x, y), telomere caps (COL.int) at both ends (.capL, .capR), the centromere (.cen) (copy from chapter 20). */
+function chrom(p, x, y, L, { cen = 0, caps = true } = {}) {
+  const g = G(p, { x, y });
+  mk('rect', { x: -L / 2, y: -14, width: L, height: 28, rx: 14, fill: mix(COL.board, COL.chalk, .25), stroke: COL.chalk, 'stroke-width': 3 }, g);
+  g.capL = G(g, { o: caps ? 1 : 0 }); g.capR = G(g, { o: caps ? 1 : 0 });
+  mk('rect', { x: -L / 2, y: -14, width: 30, height: 28, rx: 12, fill: GC }, g.capL);
+  mk('rect', { x: L / 2 - 30, y: -14, width: 30, height: 28, rx: 12, fill: GC }, g.capR);
+  g.cen = G(g, { x: cen });
+  mk('circle', { r: 20, fill: COL.board, stroke: COL.whole, 'stroke-width': 5 }, g.cen); mk('circle', { r: 7, fill: COL.whole }, g.cen);
+  return g;
+}
+
+/* ---- new in chapter 20 (clean API: chapters 21 and 22 take telomere and shelterin as a copy) ---- */
+
+/* telomere(p, x, y, t0, {reps, over, s, letters}) — a telomere end, 5'→3' left to right: the G strand (COL.int, TTAGGG repeats, top) and the C strand
+   (COL.irr, AATCCC read left to right, bottom) paired over `reps` repeats (U = 120 px each at s = 1, strands at y = ∓22), then `over` repeats of the single-stranded
+   G overhang. Origin (x, y) is the left end of the duplex. .g (duplex part, group), .c (C strand, group), .over (overhang, group), .ends (5'/3' labels),
+   .xAt(i) (local x of repeat i), .end3 (the stage point of the 3' end), .W (duplex width). t0 null: visible at once. */
+const U = 120;
+function telomere(p, x, y, t0, { reps = 4, over = 2, s = 1, letters = true } = {}) {
+  const g = G(p, { x, y, s, o: t0 == null ? 1 : 0 }), W = reps * U, Wo = (reps + over) * U;
+  g.W = W; g.xAt = i => i * U; g.end3 = [x + Wo * s, y - 22 * s];
+  g.g = G(g); g.c = G(g); g.over = G(g, { o: 0 });
+  path(g.g, `M0 -22H${W}`, { stroke: GC, 'stroke-width': 8 });
+  path(g.c, `M0 22H${W}`, { stroke: CC, 'stroke-width': 8 });
+  path(g.over, `M${W} -22H${Wo}`, { stroke: GC, 'stroke-width': 8 });
+  const rg = G(g, { o: .5 });
+  for (let k = 0; k < reps * 6; k++) path(rg, `M${(k + .5) * U / 6} -18V18`, { stroke: COL.dim, 'stroke-width': 2 });
+  g.ends = G(g);
+  [[-18, -14, '5′', 'end'], [-18, 40, '3′', 'end'], [Wo + 16, -14, '3′', 'start'], [W + 16, 40, '5′', 'start']].forEach(([lx, ly, str, a], k) => {
+    if (k === 2 || k === 3) { if (k === 2 ? over : !over) return; }
+    T(g.ends, str, { x: lx, y: ly, size: 24, fill: COL.dim, weight: 600, anchor: a });
+  });
+  if (letters) {
+    for (let i = 0; i < reps + over; i++) {
+      const e = T(i < reps ? g.g : g.over, 'TTAGGG', { x: i * U + 10, y: -34, size: 22, fill: GC, weight: 700 }); e.setAttribute('textLength', U - 20);
+      if (i < reps) { const f = T(g.c, 'AATCCC', { x: i * U + 10, y: 56, size: 22, fill: CC, weight: 700 }); f.setAttribute('textLength', U - 20); }
+    }
+  }
+  if (t0 != null) show(g, t0);
+  return g;
+}
+
+/* shelterin(p, x, y, t0, {s}) — the six proteins on the geometry of telomere() with reps 4, over 2 at the same x, y, s (all PROT; hidden until shown).
+   .trf1, .trf2 (dimers: two ovals on the duplex), .pot1 (three ovals on the overhang), .tpp1 (under POT1), .tin2 (hub), .rap1 (on TRF2),
+   .links[3] (hub lines to TRF1, TRF2, TPP1; draw() them), .show(name, t), .lit(name, t, on) (frame COL.whole), .box(name) (stage box for pickEls),
+   .all(t) (everything at once; t null: immediately). */
+function shelterin(p, x, y, t0, { s = 1 } = {}) {
+  const g = G(p, { x, y, s }), FILL = mix(COL.board, PROT, .45);
+  const BX = { trf1: [38, -34, 144, 68], trf2: [256, -40, 168, 80], pot1: [488, -50, 216, 56], tpp1: [552, 42, 88, 36], tin2: [298, 118, 84, 84], rap1: [298, -80, 84, 34] };
+  g.links = [['M326 126L120 36', 1], ['M340 118V42', 1], ['M376 134L556 72', 1]].map(([d]) => path(g, d, { stroke: PROT, 'stroke-width': 5 }, { d: 0 }));
+  const part = n => { const e = G(g, { o: 0 }); e.fr = []; return (g[n] = e); };
+  const ov = (e, cx, cy, rx, ry) => { const o = mk('ellipse', { cx, cy, rx, ry, fill: FILL, stroke: PROT, 'stroke-width': 3 }, e); e.fr.push(o); return o; };
+  const lab = (e, str, lx, ly, size) => T(e, str, { x: lx, y: ly, size, fill: COL.chalk, weight: 700, anchor: 'middle' });
+  let e = part('trf1'); ov(e, 80, 0, 38, 34); ov(e, 140, 0, 38, 34); lab(e, 'TRF1', 110, 9, 24);
+  e = part('trf2'); ov(e, 306, 0, 46, 40); ov(e, 374, 0, 46, 40); lab(e, 'TRF2', 340, 9, 26);
+  e = part('pot1'); [522, 596, 670].forEach(cx => { ov(e, cx, -22, 34, 28); lab(e, 'POT1', cx, -15, 20); });
+  e = part('tpp1'); path(e, 'M596 6V42', { stroke: PROT, 'stroke-width': 5 });
+  e.fr.push(mk('rect', { x: 552, y: 42, width: 88, height: 36, rx: 18, fill: FILL, stroke: PROT, 'stroke-width': 3 }, e)); lab(e, 'TPP1', 596, 68, 22);
+  e = part('tin2'); ov(e, 340, 160, 42, 42); lab(e, 'TIN2', 340, 169, 24);
+  e = part('rap1'); e.fr.push(mk('rect', { x: 298, y: -80, width: 84, height: 34, rx: 17, fill: FILL, stroke: PROT, 'stroke-width': 3 }, e)); lab(e, 'RAP1', 340, -56, 22);
+  g.show = (n, t) => { if (n === 'links') g.links.forEach((l, i) => draw(l, t + i * .25, .6)); else { put(g[n], { s: .8 }); pop(g[n], t); } };
+  g.lit = (n, t, on = true) => g[n].fr.forEach(f => tw(f, { c_stroke: on ? COL.whole : PROT, 'a_stroke-width': on ? 6 : 3 }, t, .4));
+  g.box = n => { const [a, b, w, h] = BX[n]; return [x + a * s, y + b * s, w * s, h * s]; };
+  g.all = t => {
+    ['trf1', 'trf2', 'pot1', 'tpp1', 'tin2', 'rap1'].forEach(n => t == null ? put(g[n], { o: 1 }) : show(g[n], t));
+    g.links.forEach(l => t == null ? put(l, { d: 1 }) : draw(l, t, .1));
+  };
+  if (t0 != null) g.all(t0);
+  return g;
+}
+
+/* ---- new in chapter 21 (clean API: chapter 22 may take them as a copy) ---- */
+const ND = 44;                                         // nucleotide pitch of the template pictures (px at s = 1)
+const RNA_SEQ = 'CAAUCCCAAUC', DNA_SEQ = 'GGGTTAGGGTTAG';   // TERC template 3'→5' left to right; the 3' end of the G strand 5'→3' left to right
+const PAIR = { G: 'C', T: 'A', A: 'U', C: 'G' }, COPY = { C: 'G', A: 'T', U: 'A', G: 'C' };   // DNA → RNA partner; RNA → new DNA letter
+const NEWDNA = [...RNA_SEQ.slice(5)].map(r => COPY[r]).join('');   // the six template nucleotides give GGTTAG
+if (NEWDNA !== 'GGTTAG' || [...'GTTAG'].some((d, i) => PAIR[d] !== RNA_SEQ[i]) || !(DNA_SEQ + NEWDNA).endsWith('GTTAGGGTTAG')) throw new Error('template alignment');
+
+/* ntRow(p, str, x, y, col, {pitch, r, size}) — letters in circles, slot i at x + i·pitch; .nt[i] (group with .c circle and .t letter). */
+function ntRow(p, str, x, y, col, { pitch = ND, r = 18, size = 22 } = {}) {
+  const g = G(p, { x, y }); g.nt = [];
+  [...str].forEach((ch, i) => {
+    const n = G(g, { x: i * pitch });
+    n.c = mk('circle', { r, fill: mix(COL.board, col, .35), stroke: col, 'stroke-width': 3 }, n);
+    n.t = T(n, ch, { y: size * .36, size, fill: COL.chalk, weight: 700, anchor: 'middle' });
+    g.nt.push(n);
+  });
+  return g;
+}
+
+/* terc(p, x, y, t0, {s, hd, stubL, stubR, lab}) — the RNA of telomerase (RNA colour): 11 template nucleotides 3'-CAAUCCCAAUC-5' left to right, slot i at x + i·44·s
+   (.nt[i]; .anchor = slots 0–4, .tmpl = slots 5–10), the line continues to both sides (stubL, stubR), 3'/5' labels at height lab. .hd — H/ACA block with DKC1, NHP2, NOP10,
+   GAR1 on the 3' side (hidden until show), .frame(i0, i1, colour, text, t, {up}) — a frame with a caption, .box(i) — stage box of nucleotide i (pickMulti),
+   .free(t, on) — the six template nucleotides pale (not read yet; t null: at once), .use(i, t) — nucleotide i gets its colour back. */
+function terc(p, x, y, t0, { s = 1, hd = true, stubL = 150, stubR = 50, lab = -32 } = {}) {
+  const g = G(p, { x, y, s, o: t0 == null ? 1 : 0 });
+  path(g, `M${-stubL} 0H${10 * ND + stubR}`, { stroke: RNA, 'stroke-width': 6 });
+  g.nt = ntRow(g, RNA_SEQ, 0, 0, RNA).nt; g.anchor = g.nt.slice(0, 5); g.tmpl = g.nt.slice(5);
+  [['3′', -34], ['5′', 10 * ND + 34]].forEach(([str, lx]) => T(g, str, { x: lx, y: lab, size: 24, fill: COL.dim, weight: 600, anchor: 'middle' }));
+  g.frame = (i0, i1, col, str, t, { up = true } = {}) => {
+    const f = G(g, { o: 0 });
+    mk('rect', { x: i0 * ND - 24, y: -28, width: (i1 - i0) * ND + 48, height: 56, rx: 18, fill: 'none', stroke: col, 'stroke-width': 4 }, f);
+    T(f, str, { x: (i0 + i1) * ND / 2, y: up ? -44 : 66, size: 26, fill: col, weight: 700, anchor: 'middle' });
+    show(f, t);
+    return f;
+  };
+  g.box = i => [x + (i * ND - ND / 2 + 3) * s, y - 26 * s, (ND - 6) * s, 52 * s];
+  const tone = on => on ? [COL.dim, mix(COL.board, COL.dim, .25), COL.dim] : [RNA, mix(COL.board, RNA, .35), COL.chalk];
+  g.free = (t, on = true) => g.tmpl.forEach(n => {
+    const [a, b, c] = tone(on);
+    if (t == null) { n.c.setAttribute('stroke', a); n.c.setAttribute('fill', b); n.t.setAttribute('fill', c); }
+    else { tw(n.c, { c_stroke: a, c_fill: b }, t, .5); tw(n.t, { c_fill: c }, t, .5); }
+  });
+  g.use = (i, t) => { const [a, b, c] = tone(false); tw(g.nt[i].c, { c_stroke: a, c_fill: b }, t, .3); tw(g.nt[i].t, { c_fill: c }, t, .3); };
+  if (hd) {
+    g.hd = G(g, { o: 0 });
+    const hx = -stubL - 100;
+    mk('rect', { x: hx - 100, y: -38, width: 200, height: 76, rx: 22, fill: mix(COL.board, RNA, .3), stroke: RNA, 'stroke-width': 3 }, g.hd);
+    T(g.hd, 'H/ACA', { x: hx, y: 12, size: 30, fill: RNA, weight: 700, anchor: 'middle' });
+    ['DKC1', 'NHP2', 'NOP10', 'GAR1'].forEach((n, i) => {
+      const ox = hx + (i % 2 ? 56 : -56), oy = 78 + (i >> 1) * 48;
+      mk('ellipse', { cx: ox, cy: oy, rx: 52, ry: 21, fill: mix(COL.board, PROT, .45), stroke: PROT, 'stroke-width': 3 }, g.hd);
+      T(g.hd, n, { x: ox, y: oy + 7, size: 20, fill: COL.chalk, weight: 700, anchor: 'middle' });
+    });
+  }
+  if (t0 != null) show(g, t0);
+  return g;
+}
+
+/* tert(p, x, y, t0, {s, w, h, label}) — the protein of telomerase (PROT), centred on (x, y): one body with `label`, .split(t) turns it into four blocks TEN, TRBD, RT, CTE
+   (.blk.ten … , each with .fr, the frame), .lit(name, t, on) — frame COL.whole, .cx(name) — stage x of the block centre. */
+function tert(p, x, y, t0, { s = 1, w = 1160, h = 130, label = 'TERT' } = {}) {
+  const g = G(p, { x, y, s, o: t0 == null ? 1 : 0 }), bw = w / 4, FILL = mix(COL.board, PROT, .35);
+  g.whole = G(g);
+  mk('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: 36, fill: FILL, stroke: PROT, 'stroke-width': 3 }, g.whole);
+  T(g.whole, label, { y: 15, size: 46, fill: PROT, weight: 700, anchor: 'middle' });
+  g.parts = G(g, { o: 0 }); g.blk = {};
+  ['TEN', 'TRBD', 'RT', 'CTE'].forEach((n, i) => {
+    const b = G(g.parts, { x: -w / 2 + i * bw });
+    b.fr = mk('rect', { x: 4, y: -h / 2, width: bw - 8, height: h, rx: 30, fill: FILL, stroke: PROT, 'stroke-width': 3 }, b);
+    T(b, n, { x: bw / 2, y: 14, size: 40, fill: PROT, weight: 700, anchor: 'middle' });
+    b.cx = x + (-w / 2 + (i + .5) * bw) * s;
+    g.blk[n.toLowerCase()] = b;
+  });
+  g.split = t => { hide(g.whole, t, .5); show(g.parts, t); };
+  g.lit = (n, t, on = true) => tw(g.blk[n].fr, { c_stroke: on ? COL.whole : PROT, 'a_stroke-width': on ? 7 : 3 }, t, .4);
+  g.cx = n => g.blk[n].cx;
+  if (t0 != null) show(g, t0);
+  return g;
+}
+
+/* telCycle(p, x, y, t0, {s, state}) — the template cycle at nucleotide level. (x, y) is slot 0 of the G strand (COL.int letters, DNA 5'→3' left to right, slots −8…4:
+   …GGGTTAGGGTTAG-3'); the template of telomerase (.rna = terc) sits 72 px below, slot i under slot i; TERT is a translucent body behind both (.body), .ten — the anchor site frame
+   (hidden). state 'start' (no pairs), 'bound' (pairs 0–4), 'ext' (new GGTTAG added, pairs 0–10). .dn[k] — DNA letters (k = slot + 8; k 13…18 are the new six), .tk[j] — the pair marks.
+   .bind(t, step) — five pairs one by one; .add(i, t) — new letter i = 0…5 against template nucleotide 5 + i; .sep(t) — the hybrid parts, the RNA drops;
+   .slide(t, dur) — the DNA moves back by six slots, the RNA rises, the new end pairs with the anchor; .holdTen(t, on) — the anchor-site frame; .again(t) — a circular arrow;
+   .pairLit(j, t) — flash of the pair in slot j; .free(t, on) — template pale. */
+function telCycle(p, x, y, t0, { s = 1, state = 'start' } = {}) {
+  const g = G(p, { x, y, s, o: t0 == null ? 1 : 0 }), DY = 72, ext = state === 'ext';
+  g.body = G(g);
+  mk('rect', { x: -6.5 * ND, y: -62, width: 18.2 * ND, height: DY + 124, rx: 40, fill: mix(COL.board, PROT, .18), stroke: PROT, 'stroke-width': 3 }, g.body);
+  T(g.body, 'TERT', { x: 11.1 * ND, y: -30, size: 26, fill: PROT, weight: 700, anchor: 'end' });
+  g.ten = G(g, { o: 0 });
+  mk('rect', { x: -6.4 * ND, y: -36, width: 4.8 * ND, height: 72, rx: 18, fill: 'none', stroke: COL.whole, 'stroke-width': 4, 'stroke-dasharray': '10 7' }, g.ten);
+  T(g.ten, 'якорный сайт TERT (TEN)', { x: -4 * ND, y: -46, size: 24, fill: COL.whole, weight: 700, anchor: 'middle' });
+  g.rna = terc(g, 0, DY, null, { stubL: 70, stubR: 40, hd: false, lab: 46 });
+  g.dna = G(g);
+  path(g.dna, `M${-8.7 * ND} 0H${4.6 * ND}`, { stroke: GC, 'stroke-width': 6 });
+  g.dext = path(g.dna, `M${4.6 * ND} 0H${10.6 * ND}`, { stroke: GC, 'stroke-width': 6 }, { d: ext ? 1 : 0 });
+  g.dn = ntRow(g.dna, DNA_SEQ + NEWDNA, -8 * ND, 0, GC).nt;
+  T(g.dna, '5′ …', { x: -8.8 * ND, y: 9, size: 26, fill: COL.dim, weight: 600, anchor: 'end' });
+  g.e3 = T(g.dna, '3′', { x: (ext ? 10.62 : 4.62) * ND, y: 9, size: 26, fill: COL.dim, weight: 600 });
+  g.tk = Array.from({ length: 11 }, (_, j) => path(g, `M${j * ND} 22V${DY - 22}`, { stroke: COL.chalk, 'stroke-width': 3 }));
+  g.tk.forEach((tk, j) => put(tk, { o: (ext || (state === 'bound' && j < 5)) ? 1 : 0 }));
+  if (!ext) g.dn.slice(13).forEach(n => put(n, { o: 0, s: .6 }));
+  if (!ext) g.rna.free(null);
+  const lit = (n, col, t) => { tw(n.c, { c_stroke: COL.whole, 'a_stroke-width': 7 }, t, .25); tw(n.c, { c_stroke: col, 'a_stroke-width': 3 }, t + .8, .4); };
+  g.pairLit = (j, t) => { lit(g.dn[j + 8], GC, t); lit(g.rna.nt[j], RNA, t); };
+  g.free = (t, on = true) => g.rna.free(t, on);
+  g.bind = (t, step = 1.8) => { for (let j = 0; j < 5; j++) { show(g.tk[j], t + j * step, .25); g.pairLit(j, t + j * step); } };
+  g.add = (i, t) => {
+    const n = g.dn[13 + i], j = 5 + i;
+    tw(n, { o: 1, s: 1 }, t, .35, out);
+    tw(g.dext, { d: (i + 1) / 6 }, t, .4);
+    tw(g.e3, { x: (j + .62) * ND }, t, .4);
+    g.rna.use(j, t);
+    lit(n, GC, t + .1); lit(g.rna.nt[j], RNA, t + .1);
+    show(g.tk[j], t + .35, .25);
+  };
+  g.sep = t => { g.tk.forEach(tk => hide(tk, t, .3)); tw(g.rna, { y: DY + 24 }, t, .6, io); };
+  g.slide = (t, dur = 3) => {
+    tw(g.dna, { x: -6 * ND }, t, dur, io);
+    tw(g.rna, { y: DY }, t + dur, .6, io);
+    for (let j = 0; j < 5; j++) show(g.tk[j], t + dur + .5 + j * .15, .25);
+    g.rna.free(t + dur + .8);
+  };
+  g.holdTen = (t, on = true) => (on ? show(g.ten, t) : hide(g.ten, t, .4));
+  g.again = t => {
+    const cx = 12.7 * ND, cy = DY / 2, r = 54, pt = a => [cx + r * Math.cos(rad(a)), cy + r * Math.sin(rad(a))], [x0, y0] = pt(-60), [x1, y1] = pt(230);
+    const a = G(g, { o: 0 }), tt = rad(230 + 90);
+    path(a, `M${x0} ${y0}A${r} ${r} 0 1 1 ${x1} ${y1}`, { stroke: COL.chalk, 'stroke-width': 5 });
+    mk('path', { d: `M${x1} ${y1}l${-22 * Math.cos(tt) + 11 * Math.sin(tt)} ${-22 * Math.sin(tt) - 11 * Math.cos(tt)}l${-22 * Math.sin(tt)} ${22 * Math.cos(tt)}z`, fill: COL.chalk }, a);
+    show(a, t);
+    return a;
+  };
+  if (t0 != null) show(g, t0);
+  return g;
+}
+
+/* orgTable(p, x, y, rows, {cw, dy}) — rows [organism, repeat, length of TER] as cards, top left (x, y): .row(i, t) (organism + repeat), .len(i, t) (the TER cell), .head(t),
+   .hl(i, colour, t) (a frame over row i), .box(i) ([x, y, w, h]). */
+function orgTable(p, x, y, rows, { cw = [330, 330, 330], dy = 78 } = {}) {
+  const g = G(p), tw0 = cw[0] + cw[1] + cw[2];
+  const cell = (g0, cx0, w, str, col) => {
+    mk('rect', { x: cx0 + 4, y: 0, width: w - 8, height: dy - 14, rx: 14, fill: CARD, stroke: COL.dim, 'stroke-width': 2.5 }, g0);
+    T(g0, str, { x: cx0 + w / 2, y: (dy - 14) / 2 + 10, size: 28, fill: col, weight: 700, anchor: 'middle' });
+  };
+  g.rows = []; g.lens = [];
+  rows.forEach(([a, b, c, cc = COL.chalk], i) => {
+    const r = G(g, { y: y + i * dy, o: 0 }), l = G(g, { y: y + i * dy, o: 0 });
+    cell(r, x, cw[0], a, COL.chalk); cell(r, x + cw[0], cw[1], b, b === 'нет' ? NO : GC); cell(l, x + cw[0] + cw[1], cw[2], c, cc);
+    g.rows.push(r); g.lens.push(l);
+  });
+  g.head = G(g, { o: 0 });
+  [['организм', cw[0] / 2], ['повтор', cw[0] + cw[1] / 2], ['длина TER, нт', cw[0] + cw[1] + cw[2] / 2]].forEach(([str, dx]) => T(g.head, str, { x: x + dx, y: y - 14, size: 24, fill: COL.dim, weight: 700, anchor: 'middle' }));
+  g.row = (i, t) => show(g.rows[i], t);
+  g.len = (i, t) => show(g.lens[i], t);
+  g.hl = (i, col, t) => {
+    const f = G(g, { o: 0 });
+    mk('rect', { x: x - 2, y: y + i * dy - 3, width: tw0 + 4, height: dy - 8, rx: 16, fill: 'none', stroke: col, 'stroke-width': 5 }, f);
+    show(f, t);
+    return f;
+  };
+  g.box = i => [x, y + i * dy, tw0, dy - 14];
+  return g;
+}
+
+/* cellRow(p, x, y, t0, kinds) — three cells side by side (x ± 500) with TERT level lamp and a telomere strip; kinds [name, …]. .show(i, t), .on(i, level, t) — lamp 0…1,
+   .tel(i, frac, t, dur) — the strip shortens to frac. */
+function cellRow(p, x, y, t0, kinds) {
+  const g = G(p, { x, y, o: t0 == null ? 1 : 0 }); g.col = [];
+  kinds.forEach((name, i) => {
+    const c = G(g, { x: (i - 1) * 500, o: 0 });
+    mk('circle', { r: 68, fill: CARD, stroke: COL.dim, 'stroke-width': 5 }, c);
+    mk('circle', { r: 22, fill: mix(COL.board, COL.chalk, .25), stroke: COL.chalk, 'stroke-width': 3 }, c);
+    T(c, name, { y: 128, size: 30, weight: 700, anchor: 'middle' });
+    T(c, 'TERT', { x: -80, y: 188, size: 26, fill: COL.dim, weight: 700, anchor: 'end' });
+    mk('rect', { x: -64, y: 168, width: 190, height: 26, rx: 13, fill: CARD, stroke: COL.dim, 'stroke-width': 3 }, c);
+    c.lamp = mk('rect', { x: -64, y: 168, width: 0, height: 26, rx: 13, fill: PROT }, c);
+    T(c, 'теломеры', { x: -100, y: 262, size: 24, fill: COL.dim, weight: 600, anchor: 'end' });
+    mk('rect', { x: -88, y: 240, width: 200, height: 28, rx: 14, fill: 'none', stroke: COL.dim, 'stroke-width': 2, 'stroke-dasharray': '8 6' }, c);
+    c.tl = mk('rect', { x: -88, y: 240, width: 200, height: 28, rx: 14, fill: GC }, c);
+    g.col.push(c);
+  });
+  g.show = (i, t) => show(g.col[i], t);
+  g.on = (i, level, t) => tw(g.col[i].lamp, { 'a_width': 190 * level, c_fill: level > .8 ? OK : PROT }, t, .8);
+  g.tel = (i, frac, t, dur = 4) => tw(g.col[i].tl, { 'a_width': 200 * frac }, t, dur, lin);
+  return g;
+}
+
+/* retroHop(p, x, y, t0) — a chromosome without a telomere cap on the right and the retrotransposons HeT-A and TART (.blk[2]) above it; .hop(t, dur, gap) — they jump to the end. */
+function retroHop(p, x, y, t0) {
+  const g = G(p, { x, y, o: t0 == null ? 1 : 0 });
+  mk('rect', { x: -420, y: -20, width: 680, height: 40, rx: 20, fill: mix(COL.board, COL.chalk, .25), stroke: COL.chalk, 'stroke-width': 3 }, g);
+  mk('rect', { x: -420, y: -20, width: 56, height: 40, rx: 18, fill: GC }, g);
+  g.blk = [['HeT-A', COL.nat, 335], ['TART', COL.whole, 485]].map(([n, col, fx]) => {
+    const b = G(g, { x: fx - 70, y: -170, o: 0 });
+    mk('rect', { x: -66, y: -22, width: 132, height: 44, rx: 14, fill: mix(COL.board, col, .35), stroke: col, 'stroke-width': 3 }, b);
+    T(b, n, { y: 9, size: 26, fill: COL.chalk, weight: 700, anchor: 'middle' });
+    b.fx = fx;
+    return b;
+  });
+  g.hop = (t, dur = 1.4, gap = 1) => g.blk.forEach((b, i) => {
+    const x0 = b.fx - 70, x1 = b.fx;
+    show(b, t + i * gap, .3);
+    prog(q => put(b, { x: lerp(x0, x1, q), y: lerp(-170, 0, q) - Math.sin(Math.PI * q) * 60 }), t + i * gap, dur, io);
+  });
+  return g;
+}
+
+/* telO(p, x, y, t0, opts) — telomere() with its single-stranded overhang shown at once. */
+const telO = (p, x, y, t0, o) => { const g = telomere(p, x, y, t0, o); put(g.over, { o: 1 }); return g; };
+// a pill that is visible at once (for groups that are shown later)
+const pn = (p, str, col, x, y, size) => put(pill(p, str, col, x, y, null, size), { o: 1 });
+/* stopSign(p, x, y, t0, r, c) — an octagonal stop sign. */
+function stopSign(p, x, y, t0, r = 46, c = NO) {
+  const g = G(p, { x, y, o: 0 });
+  mk('polygon', { points: Array.from({ length: 8 }, (_, i) => `${(r * Math.cos(rad(22.5 + 45 * i))).toFixed(1)},${(r * Math.sin(rad(22.5 + 45 * i))).toFixed(1)}`).join(' '), fill: mix(COL.board, c, .3), stroke: c, 'stroke-width': 4 }, g);
+  T(g, 'стоп', { y: 8, size: 22, fill: c, weight: 700, anchor: 'middle' });
+  if (t0 != null) show(g, t0);
+  return g;
+}
+/* trfRow(p, x, y, n, t0) — n TRF1/TRF2 ovals sitting on a duplex at pitch 80, first centre at (x, y). */
+function trfRow(p, x, y, n, t0, step = .15) {
+  return Array.from({ length: n }, (_, i) => {
+    const g = G(p, { x: x + i * 80, y, o: 0 });
+    mk('ellipse', { rx: 36, ry: 27, fill: mix(COL.board, PROT, .45), stroke: PROT, 'stroke-width': 3 }, g);
+    T(g, i % 2 ? 'TRF2' : 'TRF1', { y: 7, size: 20, fill: COL.chalk, weight: 700, anchor: 'middle' });
+    if (t0 != null) { put(g, { s: .8 }); pop(g, t0 + i * step); }
+    return g;
+  });
+}
+
+/* ---------- beats: [id, title, run(m, D), { ask }?] ---------- */
+const BEATS = [
+  ['intro', 'Теломераза и почему она у всех разная', (m, D) => {
+    const g = G(scene, { o: 0, y: 24 });
+    T(g, 'Раздел 5 «Концы хромосом» · Глава 21', { x: 800, y: 330, size: 28, fill: COL.dim, anchor: 'middle' });
+    T(g, 'Теломераза', { x: 800, y: 450, size: 70, weight: 600, anchor: 'middle' });
+    T(g, 'и почему она у всех разная', { x: 800, y: 530, size: 46, fill: COL.dim, weight: 600, anchor: 'middle' });
+    tw(g, { o: 1, y: 0 }, .2, 1.1, out);
+    tw(g, { o: 0, y: -24 }, D - .9, .8);
+  }],
+
+  ['count', 'Сколько хватает теломеры', (m) => {
+    const p = panel(0), A = G(p), CD = G(A, { o: 0 });
+    const X0 = 200, K = .12, Y = 190;
+    mk('rect', { x: X0, y: Y - 22, width: 1200, height: 44, rx: 22, fill: 'none', stroke: COL.dim, 'stroke-width': 2, 'stroke-dasharray': '8 6' }, A);
+    const bar = put(mk('rect', { x: X0, y: Y - 22, width: 1200, height: 44, rx: 22, fill: GC }, A), { o: 0 }); show(bar, .3);
+    line(A, 'теломера новорождённого ≈ 10 000 п.н.', X0, Y - 50, .5, GC, 30, 'start', 700);
+    const thr = put(path(A, `M${X0 + 6000 * K} ${Y - 30}V${Y + 62}`, { stroke: NO, 'stroke-width': 4, 'stroke-dasharray': '10 8' }), { o: 0 }); show(thr, m('sum', .3));
+    line(A, 'порог 6 000 п.н.', X0 + 6000 * K, Y + 100, m('sum', .5), NO, 30, 'middle', 700);
+    pill(A, '−70 п.н. за деление', COL.nat, 1180, 330, m('sum', .2), 34);
+    const ct = T(A, 'делений: 0', { x: X0, y: 345, size: 52, weight: 700, o: 0 }); show(ct, m('sum'));
+    prog(q => { bar.setAttribute('width', 1200 - 480 * q); ct.textContent = `делений: ${Math.round(57 * q)}`; }, m('sum', .8), 5.2, lin);
+    colorLine(A, [['(10 000 − 6 000) / 70 ≈ ', COL.chalk], ['57 делений', GC]], 800, 455, m('sum', 6.2), { size: 48 });
+    modelCard(CD, 450, 620, 'стволовая клетка', 'запас делений нужен надолго', COL.whole, m('need'), { w: 560, h: 120 });
+    modelCard(CD, 1150, 620, 'половая клетка', 'хромосома не короче родительской', COL.nat, m('need', 1.8), { w: 560, h: 120 });
+    const k0 = chrom(CD, 1000, 780, 170), k1 = chrom(CD, 1300, 780, 170);
+    T(CD, '=', { x: 1150, y: 792, size: 44, weight: 700, anchor: 'middle' });
+    T(CD, 'родитель', { x: 1000, y: 838, size: 24, fill: COL.dim, weight: 600, anchor: 'middle' }); T(CD, 'потомок', { x: 1300, y: 838, size: 24, fill: COL.dim, weight: 600, anchor: 'middle' });
+    show(CD, m('need', 3.2));
+    hide(CD, m('fix', -.5), .4);
+    const bl = G(A, { x: 800, y: 680, o: 0 });
+    mk('rect', { x: -220, y: -80, width: 440, height: 160, rx: 44, fill: 'none', stroke: PROT, 'stroke-width': 4, 'stroke-dasharray': '12 9' }, bl);
+    T(bl, '?', { x: -110, y: 28, size: 90, fill: PROT, weight: 700, anchor: 'middle' });
+    mk('rect', { x: -40, y: -34, width: 230, height: 68, rx: 22, fill: 'none', stroke: RNA, 'stroke-width': 3, 'stroke-dasharray': '8 6' }, bl);
+    T(bl, 'матрица?', { x: 75, y: 9, size: 28, fill: RNA, weight: 700, anchor: 'middle' });
+    show(bl, m('fix', .2));
+  }],
+
+  ['rnp', 'Белок и РНК', (m) => {
+    const p = panel(0), c = cues('rnp');
+    pill(p, 'теломераза — рибонуклеопротеин (РНП)', COL.chalk, 800, 130, .4, 34);
+    pill(p, 'без любой части не действует', NO, 800, 205, 3.4, 30);
+    const tt = tert(p, 380, 470, m('tert'), { w: 460, h: 210 });
+    const rt = pill(p, 'обратная транскриптаза', PROT, 380, 610, m('tert', .8), 28);
+    const pm = pill(p, 'матрица: РНК', RNA, 380, 330, c[2], 30), pn = pill(p, 'не ДНК', COL.dim, 380, 400, c[2] + 1, 30), cx = xo(p, 380, 400, c[2] + 1.8, .7);
+    const rn = terc(p, 1000, 470, m('terc'), { s: 1.1, hd: false });
+    const tcl = pill(p, 'TERC, 451 нт', RNA, 1220, 610, m('terc', .8), 28);
+    const mg = m('terc', 5);
+    [pm, pn, cx].forEach(e => hide(e, mg - .2, .4));
+    tw(tt, { x: 580 }, mg, 1.4, io); tw(rn, { x: 900 }, mg, 1.4, io); tw(rt, { x: 580 }, mg, 1.4, io); tw(tcl, { x: 1160 }, mg, 1.4, io);
+    const fr = G(p, { o: 0 });
+    mk('rect', { x: 310, y: 320, width: 1150, height: 330, rx: 50, fill: 'none', stroke: COL.whole, 'stroke-width': 4, 'stroke-dasharray': '14 10' }, fr);
+    show(fr, mg + 1.6);
+    pill(p, 'РНП', COL.whole, 885, 320, mg + 1.6, 36);
+    pill(p, 'Грейдер, Блэкберн · 1984–1985 · Tetrahymena', COL.dim, 800, 770, c[4] + .2, 28);
+  }],
+
+  ['domains', 'Четыре домена TERT', (m) => {
+    const p = panel(0), c = cues('domains'), tt = tert(p, 800, 280, .3, { w: 1280, h: 130 });
+    tt.split(c[1]);
+    const cx = n => tt.cx(n), Y = 520;
+    // TEN: the 3' end of the DNA
+    const gTen = G(p, { o: 0 });
+    path(gTen, `M${cx('ten') - 130} ${Y}H${cx('ten') + 90}`, { stroke: GC, 'stroke-width': 8 });
+    T(gTen, "5′…GTTAG-3′", { x: cx('ten') - 10, y: Y + 46, size: 26, fill: GC, weight: 700, anchor: 'middle' });
+    path(gTen, `M${cx('ten')} ${Y - 150}V${Y - 30}`, { stroke: PROT, 'stroke-width': 4, 'stroke-dasharray': '8 6' });
+    pn(gTen, 'держит 3′-конец ДНК', PROT, cx('ten'), 620, 26);
+    // TRBD: the RNA
+    const gTr = G(p, { o: 0 });
+    path(gTr, `M${cx('trbd') - 130} ${Y}C${cx('trbd') - 80} ${Y - 40} ${cx('trbd') - 40} ${Y + 40} ${cx('trbd')} ${Y}S${cx('trbd') + 80} ${Y - 40} ${cx('trbd') + 130} ${Y}`, { stroke: RNA, 'stroke-width': 8 });
+    T(gTr, 'TERC', { x: cx('trbd'), y: Y + 62, size: 26, fill: RNA, weight: 700, anchor: 'middle' });
+    path(gTr, `M${cx('trbd')} ${Y - 150}V${Y - 40}`, { stroke: PROT, 'stroke-width': 4, 'stroke-dasharray': '8 6' });
+    pn(gTr, 'держит РНК', PROT, cx('trbd'), 620, 26);
+    // RT: palm and fingers
+    const gRt = G(p, { o: 0 });
+    polymerase(gRt, cx('rt'), Y + 12, null, { s: .26 });
+    pn(gRt, 'пальцы и ладонь', PROT, cx('rt'), 620, 26);
+    T(gRt, 'каталитический домен', { x: cx('rt'), y: 690, size: 24, fill: COL.dim, weight: 600, anchor: 'middle' });
+    // CTE: the DNA–RNA hybrid
+    const gCt = G(p, { o: 0 });
+    path(gCt, `M${cx('cte') - 110} ${Y - 14}H${cx('cte') + 110}`, { stroke: GC, 'stroke-width': 8 });
+    path(gCt, `M${cx('cte') - 110} ${Y + 14}H${cx('cte') + 110}`, { stroke: RNA, 'stroke-width': 8 });
+    for (let k = -4; k <= 4; k++) path(gCt, `M${cx('cte') + k * 24} ${Y - 8}V${Y + 8}`, { stroke: COL.dim, 'stroke-width': 3 });
+    path(gCt, `M${cx('cte')} ${Y - 150}V${Y - 30}`, { stroke: PROT, 'stroke-width': 4, 'stroke-dasharray': '8 6' });
+    pn(gCt, 'большой палец', PROT, cx('cte'), 620, 26);
+    T(gCt, 'держит гибрид ДНК–РНК', { x: cx('cte'), y: 690, size: 24, fill: COL.dim, weight: 600, anchor: 'middle' });
+    [['ten', gTen, c[1]], ['trbd', gTr, m('trbd')], ['rt', gRt, m('rt')], ['cte', gCt, m('cte')]].forEach(([n, grp, t], i, a) => {
+      show(grp, t + .3); tt.lit(n, t, true); if (i < 3) tt.lit(n, a[i + 1][2], false);
+    });
+  }],
+
+  ['rna', 'РНК теломеразы', (m) => {
+    const p = panel(0), c = cues('rna'), X = 760, Y = 330, s = 1.2;
+    const rn = terc(p, X, Y, null, { s, stubL: 170 });
+    rn.nt.forEach((n, i) => { put(n, { o: 0 }); show(n, m('tmpl', .2 + i * .22)); });
+    const a6 = pill(p, '«6 из 8»', COL.dim, 560, 200, c[2], 30), x6 = xo(p, 560, 200, c[2] + 1.2, .8);
+    rn.frame(0, 4, COL.whole, 'якорь', c[2] + 2.8); rn.frame(5, 10, COL.nat, 'матрица', c[2] + 5.9);
+    pill(p, '5 + 6 = 11', COL.chalk, 1020, 530, c[2] + 6.4, 34);
+    hBracket(p, X - 28 * s, X + 10 * ND * s + 28 * s, Y + 78, '≈ 1,5 повтора TTAGGG', GC, c[3], { up: false, size: 28 });
+    show(rn.hd, m('hd'));
+    const hdp = pill(p, 'защищают РНК', PROT, 340, 540, m('hd', 3.2), 28);
+    // dyskeratosis
+    pill(p, 'мутации: DKC1, TERC, TERT', COL.dim, 480, 700, m('dys'), 28);
+    arrowTo(p, 700, 700, 800, 700, COL.chalk, m('dys', 1));
+    pill(p, 'врождённый дискератоз', NO, 1050, 700, m('dys', 1.4), 30);
+    arrowTo(p, 1250, 700, 1310, 700, COL.chalk, m('dys', 2.4));
+    modelCard(p, 1440, 700, 'костный мозг', null, NO, m('dys', 2.8), { w: 250, h: 90 });
+  }],
+
+  ['q1', 'Быстрая проверка', () => {
+    const p = panel(0), rn = terc(p, 480, 400, .3, { s: 1.5, hd: false, stubL: 100, stubR: 40, lab: -40 });
+    S.picks = rn.nt.map((n, i) => ({ el: n, box: rn.box(i), label: `нуклеотид ${i + 1}` }));
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-anchor', prompt: ['Какие нуклеотиды матрицы служат якорем? Нажмите на них.'],
+    build: pickMulti(S.picks, [0, 1, 2, 3, 4], 'Якорь — первые пять нуклеотидов от 3′-конца РНК (3′-CAAUC): они спариваются с концом ДНК.',
+      i => i >= 5 ? 'Это матрица, она копируется. Якорь — ровно пять нуклеотидов у 3′-конца РНК.' : 'Якорь — пять нуклеотидов у 3′-конца РНК.'),
+  }], done) }],
+
+  ['bind', 'Шаг 1: связывание', (m) => {
+    const p = panel(0), c = cues('bind'), X = 760, Y = 430;
+    stepBar(p, 0, c[2] - .5);
+    const tl = telomere(p, 636, 190, m('ovh'), { reps: 3, over: 2, s: .5, letters: false });
+    show(tl.over, m('ovh', .2));
+    line(p, 'выступ крупно', 960, 258, m('ovh', .8), COL.dim, 24, 'start');
+    arrowTo(p, 936, 232, 936, 365, COL.dim, m('ovh', .8), true);
+    const tc = telCycle(p, X, Y, null, { state: 'start' }); S.tc = tc;
+    [tc.dna].forEach(e => { put(e, { o: 0 }); show(e, m('ovh', .4)); });
+    [tc.body, tc.rna].forEach(e => { put(e, { o: 0 }); show(e, m('ovh', 2.4)); });
+    tc.bind(m('pair'), 1.8);
+    pill(p, 'G–C · T–A · T–A · A–U · G–C', COL.chalk, 800, 640, m('pair', .4), 32);
+    pill(p, 'шесть нуклеотидов матрицы свободны', COL.dim, 1100, 760, c[4] + .3, 28);
+  }],
+
+  ['extend', 'Шаг 2: удлинение', (m) => {
+    const p = panel(0), c = cues('extend'), X = 760, Y = 400;
+    stepBar(p, 1, .3);
+    const tc = telCycle(p, X, Y, null, { state: 'bound' }); S.tc = tc;
+    arrowTo(p, X + 4.7 * ND, Y + 162, X + 10.4 * ND, Y + 162, RNA, c[1] + .4);
+    line(p, 'читаем РНК от 3′ к 5′', X + 7.5 * ND, Y + 204, c[1] + .6, RNA, 26, 'middle', 700);
+    const sw = T(p, '', { x: 800, y: 780, size: 44, weight: 700, anchor: 'middle', fill: GC });
+    show(sw, c[2]);
+    ['C → G', 'C → G', 'A → T', 'A → T', 'U → A', 'C → G'].forEach((str, i) => { swap(sw, str, c[2] + i * 1.3); tc.add(i, c[2] + i * 1.3); });
+    hBracket(p, X + 4.6 * ND, X + 10.4 * ND, Y - 78, 'GGTTAG', GC, c[2] + 7.9, { size: 28 });
+    hBracket(p, X + .6 * ND, X + 6.4 * ND, Y - 132, 'TTAGGG: ещё один повтор', COL.chalk, m('rep'), { size: 28 });
+  }],
+
+  ['trans', 'Шаг 3: транслокация', (m) => {
+    const p = panel(0), c = cues('trans'), X = 760, Y = 400;
+    stepBar(p, 2, c[1] - .3);
+    const tc = telCycle(p, X, Y, null, { state: 'ext' }); S.tc = tc;
+    pill(p, 'матрица прочитана до конца', COL.dim, 800, 190, .3, 30);
+    tc.sep(m('sep'));
+    pill(p, 'гибрид расходится', NO, 800, 590, m('sep', .5), 30);
+    tc.holdTen(m('slide', -.9));
+    tc.slide(m('slide'), 3.4);
+    pill(p, 'новый конец GTTAG снова на якоре', OK, 800, 680, m('slide', 4.4), 30);
+    pill(p, 'ДНК фермент не отпускает', COL.whole, 800, 760, c[3] + .6, 30);
+    tc.again(m('again'));
+    pill(p, 'цикл идёт снова', COL.chalk, 1380, 560, m('again', .4), 30);
+  }],
+
+  ['proc', 'Процессивность и число концов', (m) => {
+    const p = panel(0), c = cues('proc'), A = G(p), B = G(p, { o: 0 }), C = G(p, { o: 0 });
+    pill(A, 'повторов за одно связывание: от нескольких до десятка', COL.chalk, 800, 140, .4, 32);
+    Array.from({ length: 10 }, (_, i) => {
+      const g = G(A, { x: 170 + i * 140, y: 290, o: 0 });
+      mk('rect', { x: -60, y: -27, width: 120, height: 54, rx: 16, fill: CARD, stroke: GC, 'stroke-width': 3 }, g);
+      T(g, 'TTAGGG', { y: 8, size: 24, fill: GC, weight: 700, anchor: 'middle' });
+      show(g, m('n', .5 + i * .3), .3);
+    });
+    colorLine(A, [['10 × 6 = ', COL.chalk], ['60 нт', GC], ['  ≈ потеря за деление (≈ 70)', COL.dim]], 800, 450, c[2], { size: 44 });
+    hide(A, m('ends', -.4), .4); show(B, m('ends'));
+    pill(B, 'концов в клетке: 92 (46 × 2)', COL.chalk, 800, 150, m('ends', .2), 34);
+    const withE = [3, 17, 30, 41, 52, 60, 77, 85, 89];
+    Array.from({ length: 92 }, (_, i) => {
+      const g = G(B, { x: 280 + (i % 23) * 48, y: 250 + Math.floor(i / 23) * 56, o: 0 });
+      const on = withE.includes(i);
+      mk('rect', { x: -15, y: -15, width: 30, height: 30, rx: 9, fill: on ? PROT : 'none', stroke: on ? PROT : COL.dim, 'stroke-width': 3 }, g);
+      show(g, m('ends', .5 + i * .01), .3);
+    });
+    pill(B, 'фермент на конце', PROT, 1290, 150, c[3] + .3, 26);
+    pill(B, 'фермента мало: достаются не все концы', COL.dim, 800, 520, c[3] + .5, 30);
+    pill(B, 'теломеры не растут, а держатся', COL.chalk, 800, 620, c[4], 34);
+    line(B, '92 × 70 = 6440 нт ≈ 10⁻⁶ генома', 800, 730, c[4] + 2, COL.dim, 28, 'middle');
+    hide(B, m('own', -.4), .4); show(C, m('own'));
+    tert(C, 520, 450, null, { w: 420, h: 260 });
+    path(C, 'M400 540C440 490 480 590 520 540S600 490 640 540', { stroke: RNA, 'stroke-width': 8 });
+    T(C, 'TERC', { x: 520, y: 504, size: 26, fill: RNA, weight: 700, anchor: 'middle' });
+    path(C, 'M650 595C700 670 340 670 390 605', { stroke: COL.chalk, 'stroke-width': 5, 'stroke-dasharray': '12 9' });
+    mk('path', { d: 'M388 595l-14 22l30 -4z', fill: COL.chalk }, C);
+    pill(C, 'матрица не расходуется', OK, 520, 710, m('own', .4), 32);
+    [0, 1, 2].forEach(i => {
+      const g = G(C, { x: 1000 + i * 150, y: 450, o: 0 });
+      mk('rect', { x: -60, y: -27, width: 120, height: 54, rx: 16, fill: CARD, stroke: GC, 'stroke-width': 3 }, g);
+      T(g, 'TTAGGG', { y: 8, size: 24, fill: GC, weight: 700, anchor: 'middle' });
+      show(g, m('own', 1 + i * .8), .3);
+    });
+    arrowTo(C, 760, 450, 920, 450, COL.chalk, m('own', .8));
+    pill(C, 'копируется много раз', COL.chalk, 1150, 560, m('own', 3.4), 30);
+  }],
+
+  ['fill', 'Заполнение C-цепи', (m) => {
+    const p = panel(0), c = cues('fill'), X = 250, Y = 430;
+    const tl = telomere(p, X, Y, .3, { reps: 3, over: 3, s: 1 });
+    show(tl.over, .8);
+    line(p, '3′', X + 6 * U + 18, Y - 14, 1, COL.dim, 24, 'start');
+    pill(p, 'G-цепь: теломераза', GC, 430, 320, .9, 30);
+    // the C strand is shorter
+    const gap = G(p, { o: 0 });
+    mk('rect', { x: X + 3 * U + 40, y: Y + 12, width: 3 * U - 40, height: 20, rx: 8, fill: 'none', stroke: CC, 'stroke-width': 3, 'stroke-dasharray': '8 6' }, gap);
+    show(gap, m('short'));
+    pill(p, 'C-цепь короче', CC, 330, 540, m('short', .3), 30);
+    // CST and Pol alpha / primase
+    const cst = G(p, { o: 0 });
+    ['CTC1', 'STN1', 'TEN1'].forEach((n, i) => {
+      const g = G(cst, { x: 790 + (i - 1) * 108, y: 335 });
+      mk('rect', { x: -50, y: -24, width: 100, height: 48, rx: 14, fill: mix(COL.board, PROT, .4), stroke: PROT, 'stroke-width': 3 }, g);
+      T(g, n, { y: 8, size: 22, fill: COL.chalk, weight: 700, anchor: 'middle' });
+    });
+    path(cst, `M700 360V${Y - 70}M790 360V${Y - 70}M880 360V${Y - 70}`, { stroke: PROT, 'stroke-width': 3, 'stroke-dasharray': '6 5' });
+    pn(cst, 'CST', PROT, 790, 285, 30);
+    show(cst, m('cst'));
+    const pa = pol(p, 'Pol α / праймаза', 1230, 335, PA, { w: 290, h: 70, size: 26 });
+    show(pa, m('cst', 3.4));
+    const link = arrowTo(p, 1075, 335, 960, 335, COL.chalk, m('cst', 3.8));
+    // primer, then the new C strand grows towards the duplex
+    tw(pa, { x: 900, y: 540 }, m('pol'), 1.2, io);
+    hide(link, m('pol'), .3);
+    const pr = put(path(p, `M890 ${Y + 22}H850`, { stroke: RNA, 'stroke-width': 11 }), { o: 0 }); show(pr, m('pol', .3));
+    pill(p, 'праймер', RNA, 1130, 470, m('pol', .4), 26);
+    arrowTo(p, 1066, 462, 896, Y + 22, RNA, m('pol', .6));
+    const nw = path(p, `M850 ${Y + 22}H${X + 3 * U}`, { stroke: DNA, 'stroke-width': 8 }, { d: 0 });
+    const pd = pol(p, 'Pol δ', 850, 540, PD, { w: 150, h: 64, size: 26 });
+    hide(pa, m('pol', 2.2), .4); show(pd, m('pol', 2.4));
+    draw(nw, m('pol', 3), 3.6); tw(pd, { x: X + 3 * U + 40 }, m('pol', 3), 3.6, io);
+    pill(p, 'как на отстающей цепи', COL.dim, 790, 740, m('pol', 3.4), 28);
+    // the result
+    pill(p, 'C-цепь: праймаза — Pol α', DNA, 560, 800, m('all'), 30);
+    pill(p, 'двойная спираль в целом растёт', COL.chalk, 1090, 800, m('all', 1.4), 30);
+  }],
+
+  ['q2', 'Быстрая проверка', () => {
+    const p = panel(0), X = 350, Y = 330;
+    telO(p, X, Y, .2, { reps: 3, over: 2, s: 1.1 });
+    line(p, 'G-цепь', X, Y - 80, .4, GC, 30, 'start', 700); line(p, 'C-цепь', X, Y + 110, .4, CC, 30, 'start', 700);
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-both', prompt: ['Теломераза достраивает обе цепи теломеры. Верно или неверно?'],
+    build: choice(['Верно', 'Неверно'], 1, 'Теломераза удлиняет только G-цепь, а C-цепь заполняют праймаза—Pol α вместе с CST.',
+      ['Неверно: теломераза удлиняет G-цепь, а C-цепь заполняют праймаза—Pol α с комплексом CST.', null]),
+  }], done) }],
+
+  ['limit', 'Допуск на конец', (m) => {
+    const p = panel(0), c = cues('limit'), A = G(p), B = G(p, { o: 0 });
+    // long telomere: many proteins, a stop sign
+    telO(A, 160, 250, .3, { reps: 4, over: 2, s: 1, letters: false });
+    pill(A, 'длинная теломера: много белков', PROT, 520, 150, m('trf'), 30);
+    trfRow(A, 200, 250, 6, m('trf', .4));
+    const en = enzyme(A, 'теломераза', 1380, 250, m('trf', 2), { w: 220, h: 80, size: 28 });
+    tw(en, { x: 1230 }, m('trf', 2), 1.2, out);
+    stopSign(A, 1040, 250, m('trf', 2.6));
+    pill(A, 'сигнал «хватит»', NO, 1040, 345, m('trf', 3), 28);
+    // short telomere: few proteins, the enzyme is let in
+    telO(A, 160, 520, m('low'), { reps: 2, over: 2, s: 1, letters: false });
+    pill(A, 'короткая теломера: белков мало', PROT, 400, 620, m('low', .4), 30);
+    trfRow(A, 200, 520, 3, m('low', .6));
+    stopSign(A, 1040, 520, m('low', .6), 46, COL.faint);
+    const e2 = enzyme(A, 'теломераза', 760, 520, m('low', 2), { w: 220, h: 80, size: 28 });
+    pill(A, 'блок слабеет: допускается', OK, 1040, 620, m('low', 2.4), 28);
+    pill(A, 'отрицательная обратная связь: счёт белков', COL.chalk, 800, 760, c[4], 34);
+    // POT1 and TPP1
+    hide(A, m('pot', -.5), .5); show(B, m('pot'));
+    const s = 1.1, X = 240, Y = 400;
+    telO(B, X, Y, null, { s, letters: false });
+    const sh = shelterin(B, X, Y, null, { s });
+    sh.show('trf1', m('pot', .1)); sh.show('trf2', m('pot', .3)); sh.show('pot1', m('pot', .6));
+    pill(B, 'POT1 — на выступе', PROT, 900, 300, m('pot', 1), 30);
+    sh.show('tpp1', m('pot', 3.2)); sh.lit('tpp1', m('pot', 3.4), true);
+    const te = enzyme(B, 'TERT: домен TEN', 1220, 640, m('pot', 4.4), { w: 330, h: 90, size: 28 });
+    const ln = put(path(B, `M${X + 640 * s} ${Y + 80 * s}C990 530 1010 590 1060 625`, { stroke: PROT, 'stroke-width': 5 }), { o: 0 }); show(ln, m('pot', 4.4));
+    pill(B, 'привлекает и мешает', COL.chalk, 760, 640, m('pot', 5.2), 30);
+    pill(B, 'допуск на конец', COL.whole, 800, 150, c[6], 42);
+  }],
+
+  ['who', 'Где работает теломераза', (m) => {
+    const p = panel(0), c = cues('who');
+    pill(p, 'TERC есть почти везде', RNA, 800, 130, c[1], 30);
+    pill(p, 'лимитирует TERT: нет белка — нет фермента', PROT, 800, 200, m('som', -2), 30);
+    const cr = cellRow(p, 800, 340, null, ['соматическая', 'стволовая и половая', 'раковая']);
+    cr.show(0, m('som')); cr.tel(0, .3, m('som', .5), 6.5);
+    pill(p, '≈ 50 делений (40–60)', COL.chalk, 290, 660, m('som', 3.4), 28);
+    pill(p, 'остановка или апоптоз', NO, 290, 730, m('som', 6), 28);
+    cr.show(1, m('stem')); cr.on(1, .3, m('stem', .4)); cr.tel(1, .85, m('stem', .8), 6);
+    pill(p, 'замедляют потери', COL.chalk, 800, 660, m('stem', 2), 28);
+    pill(p, 'при мутациях TERT/TERC страдает кроветворение', COL.nat, 860, 730, c[4], 28);
+    cr.show(2, m('ca')); cr.on(2, 1, m('ca', .4));
+    pill(p, 'делится без предела', OK, 1300, 660, m('ca', 1.6), 28);
+  }],
+
+  ['cancer', 'Опухоли и теломераза', (m) => {
+    const p = panel(0), c = cues('cancer'), A = G(p), B = G(p, { o: 0 }), C = G(p, { o: 0 });
+    const ring = (g, cx, cy, frac, col, lab, t) => {
+      const d = `M${cx - 100} ${cy}a100 100 0 1 0 200 0a100 100 0 1 0 -200 0`;
+      path(g, d, { stroke: COL.faint, 'stroke-width': 26 });
+      const r = path(g, d, { stroke: col, 'stroke-width': 26 }, { d: 0 });
+      tw(r, { d: frac }, t, 1.6, io);
+      T(g, lab, { x: cx, y: cy + 14, size: 44, fill: col, weight: 700, anchor: 'middle', o: 1 });
+    };
+    ring(A, 400, 360, .875, PROT, '85–90%', .5);
+    pill(A, 'опухолей включают TERT', PROT, 400, 520, .8, 30);
+    pill(A, 'мутация в промоторе гена', COL.nat, 1100, 200, c[1], 30);
+    arrowTo(A, 1100, 235, 1100, 285, COL.chalk, c[1] + 1.4);
+    pill(A, 'новый сайт для регулятора', COL.whole, 1100, 330, c[1] + 2.2, 30);
+    arrowTo(A, 1100, 365, 1100, 415, COL.chalk, c[1] + 3.6);
+    const sw = onOff(A, 1100, 470, c[1] + 4.2, { on: 'TERT вкл', off: 'TERT выкл', state: false });
+    sw.set(true, m('alt', -1.8));
+    hide(A, m('alt', -.4), .4); show(B, m('alt'));
+    ring(B, 400, 360, .125, COL.nat, '10–15%', m('alt', .2));
+    pill(B, 'обходятся без теломеразы: ALT', COL.nat, 400, 520, m('alt', .4), 30);
+    telO(B, 840, 230, m('alt', 1), { reps: 1, over: 1, s: .8, letters: false });
+    telO(B, 840, 430, m('alt', 1.6), { reps: 3, over: 1, s: .8, letters: false });
+    line(B, 'короткая', 1070, 238, m('alt', 1.2), COL.dim, 26); line(B, 'матрица', 1260, 438, m('alt', 1.8), COL.dim, 26);
+    arrowTo(B, 1000, 400, 1000, 270, COL.chalk, c[3]);
+    pill(B, 'рекомбинация: одна теломера — матрица для другой', COL.chalk, 1030, 580, c[3] + .2, 28);
+    hide(B, m('drug', -.4), .4); show(C, m('drug'));
+    [150, 100, 50].forEach((r, i) => mk('circle', { cx: 450, cy: 400, r, fill: i % 2 ? COL.board : mix(COL.board, NO, .35), stroke: NO, 'stroke-width': 4 }, C));
+    pill(C, 'мишень терапии: теломераза', NO, 450, 580, m('drug', .3), 30);
+    pill(C, 'раковым клеткам нужна', OK, 1130, 300, m('drug', 1), 30);
+    pill(C, 'нужна и стволовым клеткам', NO, 1130, 400, m('drug', 4), 30);
+    pill(C, 'побочные эффекты: всё непросто', COL.dim, 1130, 500, m('drug', 6), 30);
+  }],
+
+  ['why', 'Почему у всех разные', (m) => {
+    const p = panel(0), c = cues('why'), A = G(p);
+    const rn = terc(A, 360, 240, .3, { s: 1.1, hd: false, stubL: 90, stubR: 40 });
+    rn.frame(5, 10, COL.nat, 'матрица', m('rnaw'));
+    arrowTo(A, 713, 300, 800, 400, COL.chalk, m('rnaw', .8));
+    colorLine(A, [['TTAGGG', GC]], 860, 450, m('rnaw', 1.2), { size: 56 });
+    pill(A, 'что записано в матрице — то и добавится', COL.chalk, 800, 560, m('rnaw', 1.6), 30);
+    modelCard(A, 450, 720, 'TERT', 'много общего у эукариот', PROT, m('tertc'), { w: 620, h: 110 });
+    modelCard(A, 1150, 720, 'TER', 'быстро меняется', RNA, m('tertc', 2), { w: 620, h: 110 });
+    hide(A, m('tbl', -.4), .4);
+    const tb = orgTable(p, 270, 160, ORGS); S.tb = tb;
+    show(tb.head, m('tbl'));
+    [[0, 0], [1, 0], [2, 2.6], [3, 4.4], [4, 5.6], [5, 6.1], [6, 6.4]].forEach(([i, d]) => tb.row(i, m('tbl', .3 + d)));
+    [[3, 0], [2, 3], [1, 7.1], [0, 8.3], [4, 9.1], [5, 9.5], [6, 9.8]].forEach(([i, d]) => tb.len(i, m('len', .2 + d)));
+  }],
+
+  ['tmplw', 'Матрица и повтор', (m) => {
+    const p = panel(0), c = cues('tmplw'), A = G(p), B = G(p, { o: 0 }), C = G(p, { o: 0 });
+    const row = (g, seq, y, t, lab, sub) => {
+      const r = ntRow(g, seq, 560, y, RNA, { pitch: 38, r: 16, size: 20 });
+      r.nt.forEach((n, i) => { put(n, { o: 0 }); show(n, t + i * .12); });
+      line(g, '3′', 520, y + 8, t, COL.dim, 24, 'middle'); line(g, '5′', 560 + seq.length * 38 - 4, y + 8, t, COL.dim, 24, 'middle');
+      line(g, lab, 60, y + 4, t, COL.chalk, 30, 'start', 700); line(g, sub, 60, y + 38, t, COL.dim, 24);
+      return r;
+    };
+    row(A, 'AACCCCAAC', 300, m('cil', .2), 'инфузория', 'Tetrahymena · 9 нт');
+    row(A, RNA_SEQ, 480, m('cil', 1.6), 'человек', '11 нт');
+    arrowTo(A, 1040, 300, 1190, 300, COL.chalk, m('cil', 3)); arrowTo(A, 1040, 480, 1190, 480, COL.chalk, m('cil', 4));
+    colorLine(A, [['TTGGGG', GC]], 1330, 312, m('cil', 3.2), { size: 44 }); colorLine(A, [['TTAGGG', GC]], 1330, 492, m('cil', 4.2), { size: 44 });
+    pill(A, 'читаем одинаково, с 3′-конца', COL.dim, 800, 640, m('cil', 5), 30);
+    hide(A, m('mut', -.4), .4); show(B, m('mut'));
+    const rt = ntRow(B, RNA_SEQ, 560, 260, RNA, { pitch: 44 }), nw = ntRow(B, NEWDNA, 560 + 5 * 44, 340, GC, { pitch: 44 });
+    T(B, 'матрица', { x: 460, y: 268, size: 26, fill: COL.dim, weight: 600, anchor: 'end' }); T(B, 'новый повтор', { x: 460, y: 348, size: 26, fill: COL.dim, weight: 600, anchor: 'end' });
+    const rpt = colorLine(B, [['TTAGGG', GC]], 1330, 312, m('mut', .5), { size: 48 });
+    const u = rt.nt[9], a = nw.nt[4];
+    tw(u.c, { c_stroke: NO, 'a_stroke-width': 6 }, m('mut', 1.4), .4); swap(u.t, 'G', m('mut', 2));
+    tw(a.c, { c_stroke: NO, 'a_stroke-width': 6 }, m('mut', 2.4), .4); swap(a.t, 'C', m('mut', 3));
+    swap(rpt.firstChild, 'TTCGGG', m('mut', 3));
+    pill(B, 'замена буквы в матрице → замена в повторе', NO, 800, 450, m('mut', 3.6), 30);
+    pill(B, 'белки-читатели: TRF1/2, POT1 · Rap1, Cdc13', PROT, 800, 590, c[2], 30);
+    pill(B, 'повтор и белки эволюционируют вместе', COL.chalk, 800, 680, c[2] + 3.6, 32);
+    hide(B, m('mim', -.4), .4); show(C, m('mim'));
+    pill(C, 'Mimulus: повтор меняется внутри рода', COL.nat, 800, 120, m('mim', .3), 32);
+    pill(C, 'дупликация гена TER и расхождение матриц', COL.chalk, 800, 250, c[4], 32);
+    [['TTTAGGG', 'копия TER 1'], ['TTTCGGG', 'копия TER 2'], ['TTTCGG', 'копия TER 3']].forEach(([r, sub], i) => {
+      arrowTo(C, 400 + i * 400, 290, 400 + i * 400, 390, COL.chalk, c[4] + .8 + i * .5);
+      modelCard(C, 400 + i * 400, 470, r, sub, GC, c[4] + 1.2 + i * .5, { w: 340, h: 130 });
+    });
+    pill(C, 'предложенная модель · не закрыта', COL.nat, 800, 680, c[5], 34);
+  }],
+
+  ['fly', 'Дрозофила без теломеразы', (m) => {
+    const p = panel(0), c = cues('fly'), A = G(p), B = G(p, { o: 0 }), C = G(p, { o: 0 });
+    const tb = orgTable(A, 100, 150, ORGS);
+    show(tb.head, .3); ORGS.forEach((_, i) => { tb.row(i, .3); tb.len(i, .3); });
+    tb.hl(6, NO, m('dip', .6));
+    pill(A, 'насекомые: повтор TTAGG', COL.whole, 1330, 500, c[1], 26);
+    pill(A, 'двукрылые: теломеразы нет', NO, 1330, 580, c[1] + 1.4, 26);
+    pill(A, 'это разные плашки', COL.dim, 1330, 660, c[1] + 2.6, 26);
+    hide(A, m('ret', -.4), .4); show(B, m('ret'));
+    const rh = retroHop(B, 560, 480, null);
+    rh.hop(m('ret', .6), 1.4, 1.4);
+    pill(B, 'у дрозофилы нет TERT и TER', COL.dim, 560, 200, m('ret', .2), 30);
+    pill(B, 'кодирует обратную транскриптазу', COL.whole, 1230, 330, m('ret', 3.6), 28);
+    arrowTo(B, 1150, 350, 1060, 440, COL.whole, m('ret', 3.8));
+    pill(B, 'обратная транскрипция достраивает конец, TERT и TER не нужны', COL.chalk, 800, 700, c[3], 32);
+    hide(B, m('orig', -.4), .4); show(C, m('orig'));
+    polymerase(C, 480, 410, null, { s: .42 }); polymerase(C, 1120, 410, null, { s: .42 });
+    pill(C, 'RT-домен TERT', PROT, 480, 620, m('orig', .3), 30); pill(C, 'RT ретротранспозона (TART)', COL.whole, 1120, 620, m('orig', 1), 30);
+    T(C, '≈', { x: 800, y: 430, size: 90, fill: COL.chalk, weight: 700, anchor: 'middle' });
+    pill(C, 'общее происхождение (детали обсуждаются)', COL.chalk, 800, 760, m('orig', 2.4), 30);
+  }],
+
+  ['q3', 'Быстрая проверка', () => {
+    const p = panel(0);
+    S.picks = [['человек', 'TTAGGG'], ['S. cerevisiae', 'TG₁₋₃'], ['Tetrahymena', 'TTGGGG'], ['Drosophila', 'HeT-A, TART']].map(([t, r], i) => {
+      const g = modelCard(p, 230 + i * 380, 400, t, r, COL.chalk, .4 + i * .15, { w: 340, h: 130 }); return { el: g, box: g.box, label: t };
+    });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-fly', prompt: ['У какого организма нет теломеразы? Нажмите на ответ.'],
+    build: pickEls(S.picks, 3, 'Drosophila: концы держат ретротранспозоны HeT-A и TART.',
+      i => 'У этого организма есть теломераза с РНК: у человека, дрожжей и инфузории повтор записан в матрице.'),
+  }], done) }],
+
+  ['wrap', 'Итоги', (m) => {
+    const p = panel(0), c = cues('wrap');
+    numbered(p, [
+      ['TERT и TERC: матрица 11 нт = 5 якорь + 6 матрица', 'w1'],
+      ['цикл: связывание, удлинение, транслокация; C-цепь — CST и Pol α', 'w2'],
+      ['допуск — шелтерин; соматические без TERT, раковые с ним, ALT', 'w3'],
+      ['повтор записан в матрице, TER быстро меняется; у двукрылых нет', 'w4'],
+    ], m, 230, 130, 32);
+  }],
+
+  ['final1', 'Практика главы', () => { panel(0); }, { ask: done => quiz(SCREEN, [{ id: 'p-num', prompt: ['Впишите числа.'], build: blanks(P_NUM) }], done, 'Практика главы   1 из 5') }],
+  ['final2', 'Практика главы', () => {}, { ask: done => quiz(SCREEN, [{ id: 'p-tf', prompt: ['Верно или неверно?'], build: grid(P_TF, TF, { multi: false, text: true }) }], done, 'Практика главы   2 из 5') }],
+  ['final3', 'Практика главы', () => {}, { ask: done => quiz(SCREEN, [{ id: 'p-order', prompt: ['Расставьте шаги цикла теломеразы по порядку.'], build: grid(P_ORDER, NCOLS4, { multi: false, text: true }) }], done, 'Практика главы   3 из 5') }],
+  ['final4', 'Практика главы', () => {}, { ask: done => quiz(SCREEN, [{ id: 'p-len', prompt: ['Соотнесите организм и длину РНК теломеразы.'], build: grid(P_LEN, LCOLS, { multi: false, text: true }) }], done, 'Практика главы   4 из 5') }],
+  ['final5', 'Практика главы', () => {}, { ask: done => quiz(SCREEN, [{ id: 'p-has', prompt: ['В каких клетках человека есть TERT?'], build: grid(P_HAS, HCOLS, { multi: false, text: true }) }], done, 'Практика главы   5 из 5') }],
+  ['finish', 'Готово', () => {}, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+/* ---------- question data ---------- */
+const P_NUM = [
+  { parts: ['10 000 − 6 000 = ', { box: '4000' }, ' п.н.'], why: 'Теломера укорачивается с 10 000 до порога 6 000: запас — 4 000 п.н.', hint: 'Вычтите порог из исходной длины.' },
+  { parts: ['4 000 / 70 ≈ ', { box: '57' }, ' делений'], test: v => v[0] >= 56 && v[0] <= 58, why: '4 000 / 70 ≈ 57 делений; с пределом Хейфлика около 50 это согласуется.', hint: 'За деление теряется около 70 п.н.' },
+  { parts: ['5 + 6 = ', { box: '11' }, ' нт в матрице'], why: 'Пять нуклеотидов якоря и шесть собственно матрицы: 11 нуклеотидов.', hint: 'Сложите якорь и матрицу.' },
+  { parts: ['10 × 6 = ', { box: '60' }, ' нт за 10 повторов'], why: 'Десять повторов по шесть нуклеотидов: 60 нт, почти столько, сколько теряется за деление.', hint: 'Повтор — шесть нуклеотидов.' },
+  { parts: ['92 × 70 = ', { box: '6440' }, ' нт на деление'], why: 'В клетке 92 конца, на каждом теряется около 70 нт: 6 440 нт, около одной миллионной генома.', hint: 'Концов в клетке 46 × 2.' },
+];
+const P_TF = [
+  { parts: ['TERT копирует любую РНК, как фермент ретровируса.'], ans: ['f'], why: 'Теломераза копирует одну матрицу внутри своей РНК.' },
+  { parts: ['Матрица расходуется при копировании.'], ans: ['f'], why: 'РНК остаётся в ферменте и копируется много раз.' },
+  { parts: ['При транслокации ДНК уходит с фермента.'], ans: ['f'], why: 'ДНК держит якорный сайт (домен TEN); расходится гибрид ДНК–РНК.' },
+  { parts: ['Теломераза достраивает только G-цепь.'], ans: ['t'], why: 'C-цепь заполняют праймаза—Pol α с комплексом CST.' },
+  { parts: ['В большинстве соматических клеток теломераза работает.'], ans: ['f'], why: 'В большинстве соматических клеток теломеразы нет.' },
+  { parts: ['TERC есть почти везде, а лимитирует TERT.'], ans: ['t'], why: 'Нет белка — нет фермента.' },
+  { parts: ['У дрозофилы концы держат HeT-A и TART.'], ans: ['t'], why: 'Это ретротранспозоны: TART кодирует обратную транскриптазу.' },
+];
+const NCOLS4 = [1, 2, 3, 4].map(i => [String(i), `${i}-й`, null, String(i)]);
+const P_ORDER = [
+  { parts: ['Транслокация'], ans: ['3'], why: 'ДНК сдвигается назад на шесть нуклеотидов, а новый конец снова ложится на якорь.' },
+  { parts: ['Связывание'], ans: ['1'], why: 'Конец выступа спаривается с якорем РНК.' },
+  { parts: ['Повтор цикла'], ans: ['4'], why: 'Цикл идёт снова на том же ферменте.' },
+  { parts: ['Удлинение'], ans: ['2'], why: 'TERT достраивает шесть нуклеотидов по матрице.' },
+];
+const LCOLS = [['a', '451 нт', null, '1'], ['b', '≈ 400 нт', null, '2'], ['c', '≈ 160 нт', null, '3'], ['d', '≈ 1160 нт', null, '4']];
+const P_LEN = [
+  ['Человек', 'a', 'У человека в РНК 451 нуклеотид.'],
+  ['Мышь', 'b', 'У мыши около 400 нуклеотидов.'],
+  ['Tetrahymena', 'c', 'У инфузории около 160 нуклеотидов.'],
+  ['S. cerevisiae (TLC1)', 'd', 'У дрожжей около 1160 нуклеотидов.'],
+].map(([s, a, w]) => ({ parts: [s], ans: [a], why: w }));
+const HCOLS = [['y', 'Есть', null, '1'], ['n', 'Нет', null, '2']];
+const P_HAS = [
+  ['Стволовая клетка крови', 'y', 'Есть, в малом количестве: замедляет потери.'],
+  ['Половая клетка', 'y', 'Есть.'],
+  ['Раковая клетка с мутацией в промоторе TERT', 'y', 'Мутация включает ген TERT.'],
+  ['Фибробласт кожи', 'n', 'Это соматическая клетка: TERT выключен.'],
+  ['Клетка с ALT', 'n', 'Обходится рекомбинацией.'],
+  ['Нейтрофил', 'n', 'Это соматическая клетка.'],
+].map(([s, a, w]) => ({ parts: [s], ans: [a], why: w }));
+const ORGS = [
+  ['человек', 'TTAGGG', '451'], ['мышь', 'TTAGGG', '≈ 400'], ['S. cerevisiae', 'TG₁₋₃', '≈ 1160 · TLC1'], ['Tetrahymena', 'TTGGGG', '≈ 160'],
+  ['Arabidopsis', 'TTTAGGG', '≈ 270'], ['насекомые', 'TTAGG', '—'], ['двукрылые', 'нет', 'теломеразы нет', NO],
+];
+boot();
+</script>
+</body>
+</html>
