@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Повреждения и репарация ДНК — ДНК и её копирование</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d2b27'/%3E%3Cpath d='M12 24H52M12 34H52' stroke='%23ece8dc' stroke-width='6'/%3E%3Cpath d='M12 44H52' stroke='%23f0b45a' stroke-width='6'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../lib/engine.css">
+<link rel="expect" href="#bar" blocking="render">
+</head>
+<body>
+<script src="../lib/engine.js"></script>
+<script src="../lib/bio.js"></script>
+<script src="audio/ru/timings.js"></script>
+<script>
+'use strict';
+const CHAPTER = { number: 23, title: 'Повреждения и репарация ДНК', minutes: 14, language: 'ru', next: null };
+
+/* ---------- local helpers ---------- */
+const COL_DMG = NO;
+const COL_FIX = OK;
+const COL_UV  = COL.real;
+
+function hdr(p, title, sub, t0 = .15) {
+  say(p, title, 800, 74, t0, { size: 42, weight: 700 });
+  if (sub) say(p, sub, 800, 114, t0 + .2, { size: 24, fill: COL.dim });
+}
+
+function boxCard(p, x, y, w, h, stroke, t0) {
+  const g = G(p, { x, y, o: 0 });
+  mk('rect', { x: 0, y: 0, width: w, height: h, rx: 18, fill: CARD, stroke, 'stroke-width': 2.5 }, g);
+  if (t0 != null) show(g, t0);
+  return g;
+}
+
+// Simple schematic duplex lines with vertical rungs and 5'/3' end labels.
+function miniDup(p, x1, x2, y, gap, t0, { colTop = COL.chalk, colBot = COL.chalk, rungs = 16, ends = true, kink = null } = {}) {
+  const g = G(p, { o: 0 });
+  const yt = y - gap / 2, yb = y + gap / 2;
+  if (kink) {
+    const [kx, kh] = kink;
+    path(g, `M${x1} ${yt}H${kx - 55}Q${kx} ${yt - kh} ${kx + 55} ${yt}H${x2}`, { stroke: colTop, 'stroke-width': 6 });
+  } else {
+    path(g, `M${x1} ${yt}H${x2}`, { stroke: colTop, 'stroke-width': 6 });
+  }
+  path(g, `M${x1} ${yb}H${x2}`, { stroke: colBot, 'stroke-width': 6 });
+  const step = (x2 - x1 - 40) / (rungs - 1);
+  for (let i = 0; i < rungs; i++) {
+    const rx = x1 + 20 + i * step;
+    if (kink && Math.abs(rx - kink[0]) < 42) continue;
+    path(g, `M${rx} ${yt + 5}V${yb - 5}`, { stroke: COL.faint, 'stroke-width': 3 });
+  }
+  if (ends) {
+    T(g, '5′', { x: x1 - 24, y: yt + 8, size: 22, fill: colTop, weight: 700, anchor: 'end' });
+    T(g, '3′', { x: x2 + 24, y: yt + 8, size: 22, fill: colTop, weight: 700, anchor: 'start' });
+    T(g, '3′', { x: x1 - 24, y: yb + 8, size: 22, fill: colBot, weight: 700, anchor: 'end' });
+    T(g, '5′', { x: x2 + 24, y: yb + 8, size: 22, fill: colBot, weight: 700, anchor: 'start' });
+  }
+  if (t0 != null) show(g, t0);
+  return g;
+}
+
+function cutMark(p, x, y, t0, col = NO) {
+  const g = G(p, { x, y, o: 0 });
+  path(g, 'M0 -22V22', { stroke: col, 'stroke-width': 4, 'stroke-dasharray': '6 5' });
+  mk('path', { d: 'M-8 -28L0 -16L8 -28Z', fill: col }, g);
+  if (t0 != null) pop(g, t0);
+  return g;
+}
+
+function dish(p, cx, cy, r, label, dots, t0, { stroke = COL.dim } = {}) {
+  const g = G(p, { x: cx, y: cy, o: 0 });
+  mk('circle', { r, fill: CARD, stroke, 'stroke-width': 4 }, g);
+  mk('circle', { r: r - 10, fill: 'none', stroke: COL.faint, 'stroke-width': 1.5 }, g);
+  dots.forEach(([dx, dy, c, rad = 8]) => {
+    mk('circle', { cx: dx, cy: dy, r: rad, fill: c }, g);
+  });
+  if (label) T(g, label, { y: r + 38, size: 24, fill: COL.chalk, weight: 600, anchor: 'middle' });
+  if (t0 != null) show(g, t0);
+  return g;
+}
+
+/* ---------- practice data ---------- */
+const P_PATH_COLS = [
+  ['dir', 'Прямая', COL.int, '1'],
+  ['ber', 'BER', COL.irr, '2'],
+  ['ner', 'NER', COL_UV, '3'],
+  ['mmr', 'MMR', COL.whole, '4'],
+  ['hr', 'HR', DNA, '5'],
+];
+const P_PATH_ROWS = [
+  { parts: 'Тиминовый димер на свету у бактерий (фотолиаза)', ans: ['dir'], why: 'Фотолиаза напрямую разрывает циклобутановое кольцо энергией синего света.' },
+  { parts: 'Урацил в ДНК после дезаминирования цитозина', ans: ['ber'], why: 'Урацил-ДНК-гликозилаза выщепляет одно испорченное основание — это BER.' },
+  { parts: 'Объёмный тиминовый димер у человека (без фотолиазы)', ans: ['ner'], why: 'Крупное искажение спирали вырезает целиком эксцизионная репарация нуклеотидов (NER).' },
+  { parts: 'Некомплементарная пара G–T сразу после репликации', ans: ['mmr'], why: 'Ошибки спаривания после полимеразы исправляет мисматч-репарация (MMR).' },
+  { parts: 'Двуцепочечный разрыв при наличии сестринской хроматиды (без ошибок)', ans: ['hr'], why: 'Точное восстановление двуцепочечного разрыва по гомологичной копии ведёт HR.' },
+];
+
+const P_TF_COLS = [['y', 'Верно', OK, '1'], ['n', 'Неверно', NO, '2']];
+const P_TF_ROWS = [
+  { parts: 'Транзиция — замена пурина на пурин (A ↔ G) или пиримидина на пиримидин (C ↔ T).', ans: ['y'], why: 'Верно: при транзиции класс основания сохраняется, а при трансверсии меняется.' },
+  { parts: 'O6-метилгуанин-ДНК-метилтрансфераза многократно снимает метильные группы как обычный катализатор.', ans: ['n'], why: 'Неверно: перенос метила на цистеин необратимо инактивирует фермент — это белок-камикадзе.' },
+  { parts: 'В короткозаплаточном BER полимераза β вставляет 1 нуклеотид, а шов закрывает ДНК-лигаза III.', ans: ['y'], why: 'Верно: а длиннозаплаточный путь (2–10 нт) использует Pol δ/ε, FEN1 и ДНК-лигазу I.' },
+  { parts: 'В MMR у E. coli фермент MutH надрезает метилированную (старую) цепь в сайте GATC.', ans: ['n'], why: 'Неверно: MutH режет именно неметилированную (новую) цепь, чтобы сохранить старую матрицу.' },
+  { parts: 'При SOS-ответе активированный RecA стимулирует аутопротеолиз репрессора LexA.', ans: ['y'], why: 'Верно: после расщепления LexA дерепрессируются гены репарации, SulA и TLS-полимеразы.' },
+];
+
+/* ---------- BEATS ---------- */
+const BEATS = [
+  ['intro', 'Повреждения и репарация ДНК', (m) => {
+    const p = panel(0);
+    say(p, 'ГЛАВА 23 · РЕПАРАЦИЯ ДНК', 800, 260, .1, { size: 22, fill: COL.whole, weight: 700 });
+    say(p, 'Повреждения и репарация ДНК', 800, 345, .25, { size: 62, fill: COL.chalk, weight: 700 });
+    say(p, 'Как клетка каждый день чинит десятки тысяч поломок в геноме', 800, 420, m('sub'), { size: 30, fill: COL.dim });
+    const dup = miniDup(p, 420, 1180, 585, 74, .45, { colTop: COL.chalk, colBot: DNA, rungs: 18, kink: [800, 46] });
+    const glow = mk('circle', { cx: 800, cy: 525, r: 22, fill: NO, 'fill-opacity': .85 }, p);
+    put(glow, { o: 0 }); pop(glow, m('sub', .2));
+    say(p, 'повреждение → узнавание → вырезание → синтез → сшивка', 800, 705, m('sub', .6), { size: 26, fill: DNA, weight: 600 });
+  }],
+
+  ['damage', 'Пять типов повреждений ДНК', (m) => {
+    const p = panel(0);
+    hdr(p, 'Пять главных химических повреждений ДНК', 'Снаружи: УФ, радиация, ксенобиотики · Изнутри: вода и активные формы кислорода', .1);
+    const items = [
+      { id: 'deam', x: 70, y: 170, w: 460, h: 290, col: COL.real, t: '1. Дезаминирование', l1: 'Цитозин (C) → Урацил (U)', l2: 'Аденин (A) → Гипоксантин', tag: 'потеря −NH₂' },
+      { id: 'alk',  x: 570, y: 170, w: 460, h: 290, col: COL.int, t: '2. Алкилирование', l1: 'O6-метилгуанин (спаривается с T)', l2: 'N7-метилгуанин, N3-метиладенин', tag: '+CH₃ группа' },
+      { id: 'ox',   x: 1070, y: 170, w: 460, h: 290, col: COL.nat, t: '3. Окисление', l1: '8-оксогуанин (пара с A)', l2: 'Тимингликоль, FapyG', tag: 'активный O₂' },
+      { id: 'uv',   x: 220, y: 500, w: 540, h: 290, col: COL_UV, t: '4. Фотосшивка (УФ)', l1: 'Циклобутановый тиминовый димер', l2: 'Жёстко изгибает спираль и стопорит вилку', tag: 'T = T' },
+      { id: 'ap',   x: 840, y: 500, w: 540, h: 290, col: NO, t: '5. Апуринизация и разрывы', l1: 'AP-сайт — сахар без основания', l2: 'Разрыв остова (фосфогликолат и DSB)', tag: 'пустое место / разрыв' },
+    ];
+    // Open immediately on the first frame with the sources bar so the stage is never blank.
+    const bar = G(p, { o: 0 });
+    ['УФ-свет', 'Радиация', 'Ксенобиотики', 'АФК (стресс)', 'Вода'].forEach((s, i) => {
+      pill(bar, s, i < 3 ? COL_UV : COL.whole, 260 + i * 270, 142, .25 + i * .08, 20);
+    });
+    show(bar, .2);
+
+    items.forEach(it => {
+      const t0 = m(it.id);
+      const c = boxCard(p, it.x, it.y + 30, it.w, it.h, it.col, t0);
+      T(c, it.t, { x: 26, y: 48, size: 28, fill: it.col, weight: 700 });
+      T(c, it.l1, { x: 26, y: 104, size: 24, fill: COL.chalk, weight: 600 });
+      T(c, it.l2, { x: 26, y: 148, size: 22, fill: COL.dim });
+      mk('rect', { x: 26, y: 196, width: it.w - 52, height: 56, rx: 12, fill: COL.board, stroke: it.col, 'stroke-width': 2 }, c);
+      T(c, it.tag, { x: it.w / 2, y: 233, size: 24, fill: it.col, weight: 700, anchor: 'middle' });
+    });
+  }],
+
+  ['muts', 'Мутации и сдвиг рамки', (m) => {
+    const p = panel(0);
+    hdr(p, 'От повреждения к мутации', 'Повреждение можно починить; мутация закрепляется после репликации', .1);
+
+    // Top: transitions vs transversions
+    const top = G(p, { o: 0 });
+    const c1 = boxCard(top, 110, 150, 660, 150, COL.whole, m('tr'));
+    T(c1, 'Транзиции (класс сохранён)', { x: 28, y: 46, size: 26, fill: COL.whole, weight: 700 });
+    T(c1, 'Pur ↔ Pur:  A ↔ G      ·      Pyr ↔ Pyr:  C ↔ T', { x: 28, y: 102, size: 26, fill: COL.chalk, weight: 600 });
+    const c2 = boxCard(top, 830, 150, 660, 150, COL.nat, m('tr', .4));
+    T(c2, 'Трансверсии (смена класса)', { x: 28, y: 46, size: 26, fill: COL.nat, weight: 700 });
+    T(c2, 'Pur ↔ Pyr:  A ↔ C, A ↔ T, G ↔ C, G ↔ T', { x: 28, y: 102, size: 26, fill: COL.chalk, weight: 600 });
+    show(top, .25);
+
+    // Middle: codon TGC consequences
+    const tc = m('codon');
+    say(p, 'Последствия в кодоне TGC (Cys):', 110, 360, tc, { size: 26, fill: COL.dim, anchor: 'start', weight: 600 });
+    const kinds = [
+      ['Нейтральная', 'TGC → TGT', 'Cys → Cys', OK, 110],
+      ['Миссенс', 'TGC → TAC', 'Cys → Tyr', COL.int, 585],
+      ['Нонсенс', 'TGC → TGA', 'Cys → Stop', NO, 1060],
+    ];
+    kinds.forEach(([nm, seq, res, col, x], i) => {
+      const c = boxCard(p, x, 385, 430, 155, col, tc + i * .7);
+      T(c, nm, { x: 24, y: 44, size: 26, fill: col, weight: 700 });
+      T(c, seq, { x: 24, y: 92, size: 28, fill: COL.chalk, weight: 700 });
+      T(c, res, { x: 24, y: 132, size: 24, fill: COL.dim, weight: 600 });
+    });
+
+    // Bottom: frameshift sentence
+    const tf = m('frame');
+    const fb = boxCard(p, 110, 575, 1380, 225, NO, tf);
+    T(fb, 'Сдвиг рамки считывания (выпадение 1 буквы):', { x: 28, y: 44, size: 26, fill: NO, weight: 700 });
+    T(fb, 'Норма:      КТО  ТУТ  БЫЛ  МОЙ  РОМ  ПИЛ', { x: 28, y: 106, size: 32, fill: OK, weight: 700 });
+    const badLine = T(fb, 'Делеция Т:  КТО  ТУБ  ЫЛМ  ОЙР  ОМП  ИЛ', { x: 28, y: 168, size: 32, fill: NO, weight: 700, o: 0 });
+    show(badLine, tf + 1.1);
+  }],
+
+  ['random', 'Случайны ли мутации', (m) => {
+    const p = panel(0);
+    hdr(p, 'Мутации случайны и возникают до отбора', 'Флуктуационный тест Лурии–Дельбрюка (1943) и отпечатки Ледербергов (1952)', .1);
+    say(p, '1943 · Лурия и Дельбрюк: огромный разброс («джекпоты») → мутации возникли до встречи с фагом', 800, 178, m('ld'), { size: 24, fill: DNA, weight: 600 });
+
+    // Master plate (left)
+    const resistant = [[-52, -36, DNA, 10], [48, -14, DNA, 10], [-12, 54, DNA, 10]];
+    const masterDots = [
+      [-60, 20, COL.faint, 7], [20, -60, COL.faint, 7], [65, 42, COL.faint, 7], [-20, -10, COL.faint, 7],
+      [12, 22, COL.faint, 7], [-75, -6, COL.faint, 7], [38, 62, COL.faint, 7], ...resistant,
+    ];
+    dish(p, 330, 500, 130, 'Мастер-чашка (без фага)', masterDots, .3, { stroke: COL.chalk });
+
+    // Velvet stamp + arrows
+    const ts = m('stamp');
+    pill(p, 'Бархатный штамп (1952)', PROT, 700, 500, ts, 24);
+    arrowTo(p, 475, 500, 545, 500, COL.chalk, ts + .2);
+    arrowTo(p, 855, 470, 995, 380, DNA, ts + .5);
+    arrowTo(p, 855, 530, 995, 620, DNA, ts + .5);
+
+    // Two replica plates with phage
+    const tsame = m('same');
+    dish(p, 1140, 360, 110, 'Реплика 1 (+ фаг)', resistant, tsame, { stroke: DNA });
+    dish(p, 1140, 640, 110, 'Реплика 2 (+ фаг)', resistant, tsame + .3, { stroke: DNA });
+    say(p, 'Колонии в одних и тех же координатах!', 1140, 815, tsame + .9, { size: 26, fill: OK, weight: 700 });
+  }],
+
+  ['q1', 'Проверка: мутации', () => {
+    const p = panel(0);
+    hdr(p, 'Быстрая проверка', 'Точковые мутации и рамка считывания', .1);
+    const fb = boxCard(p, 110, 200, 640, 240, DNA, .2);
+    T(fb, 'Нормальная цепь:', { x: 28, y: 52, size: 24, fill: COL.dim });
+    T(fb, 'ACA · TGC · GTA · ...', { x: 28, y: 112, size: 36, fill: OK, weight: 700 });
+    T(fb, 'Выпал 1 нуклеотид (микроделеция)', { x: 28, y: 184, size: 26, fill: NO, weight: 700 });
+  }, {
+    ask: done => quiz({ x: 800, y: 170, w: 700, cls: 'side' }, [{
+      id: 'c-mut',
+      prompt: 'В начале кодирующей части гена выпал ровно один нуклеотид. Каково главное последствие для белка?',
+      build: choice([
+        'Изменится максимум одна аминокислота в месте выпадения',
+        'Сдвинется рамка считывания — исказятся все последующие кодоны',
+        'Ничего не изменится благодаря вырожденности генетического кода',
+        'Возникнет транзиция без смены класса основания',
+      ], 1,
+        'Верно! Число выпавших букв не кратно трём, поэтому все кодоны после разрыва читаются со сдвигом (часто до раннего стоп-кодона).',
+        [
+          'Одна аминокислота меняется при замене основания (миссенс), а выпадение сдвигает всю цепочку триплетов.',
+          '',
+          'Вырожденность кода спасает часть замен в третьей позиции кодона, но не потерю буквы.',
+          'Транзиция — это замена пурина на пурин или пиримидина на пиримидин, а не выпадение нуклеотида.',
+        ]),
+    }], done, 'Быстрая проверка'),
+  }],
+
+  ['map', 'Шесть линий обороны', (m) => {
+    const p = panel(0);
+    hdr(p, 'Шесть систем репарации ДНК', 'Нобелевская премия по химии 2015 года: Томас Линдаль, Пол Модрич, Азиз Санджар', .1);
+    const tn = m('nobel');
+    [
+      ['Томас Линдаль', 'BER (основания)', COL.irr, 320],
+      ['Пол Модрич', 'MMR (мисматчи)', COL.whole, 800],
+      ['Азиз Санджар', 'NER (нуклеотиды)', COL_UV, 1280],
+    ].forEach(([who, what, col, cx], i) => {
+      const c = boxCard(p, cx - 210, 155, 420, 118, col, Math.max(.25, tn + i * .35));
+      T(c, who, { x: 210, y: 46, size: 27, fill: COL.chalk, weight: 700, anchor: 'middle' });
+      T(c, what, { x: 210, y: 90, size: 23, fill: col, weight: 600, anchor: 'middle' });
+    });
+
+    const ts = m('six');
+    const paths = [
+      ['1. Прямая реактивация', 'Без разрезания цепи (фотолиаза, MGMT)', COL.int],
+      ['2. BER (основания)', 'Мелкие химические дефекты (гликозилаза)', COL.irr],
+      ['3. NER (нуклеотиды)', 'Крупные искажения спирали (UvrABC)', COL_UV],
+      ['4. MMR (мисматчи)', 'Ошибки репликации по метке GATC (MutSLH)', COL.whole],
+      ['5. NHEJ (сшивание)', 'Быстрый ремонт разрыва без образца', NO],
+      ['6. HR (рекомбинация)', 'Точный ремонт разрыва по сестринской копии', DNA],
+    ];
+    paths.forEach(([name, desc, col], i) => {
+      const colI = i % 2, rowI = Math.floor(i / 2);
+      const x = 110 + colI * 710, y = 325 + rowI * 165;
+      const c = boxCard(p, x, y, 670, 136, col, ts + i * .45);
+      T(c, name, { x: 28, y: 50, size: 28, fill: col, weight: 700 });
+      T(c, desc, { x: 28, y: 98, size: 23, fill: COL.dim });
+    });
+  }],
+
+  ['direct', 'Прямая реактивация', (m) => {
+    const p = panel(0);
+    hdr(p, 'Прямая реактивация: починка без разрезания цепи', 'Два фермента снимают повреждение прямо на месте', .1);
+
+    // Left: photolyase
+    const tp = m('photo');
+    const L = boxCard(p, 80, 165, 690, 620, COL.whole, .25);
+    T(L, '1. Фотореактивация тиминовых димеров', { x: 345, y: 52, size: 27, fill: COL.whole, weight: 700, anchor: 'middle' });
+    miniDup(L, 70, 620, 210, 64, .35, { rungs: 10 });
+    const dimer = G(L, { x: 345, y: 178, o: 1 });
+    mk('rect', { x: -48, y: -22, width: 96, height: 44, rx: 10, fill: NO }, dimer);
+    T(dimer, 'T = T', { y: 10, size: 26, fill: COL.board, weight: 700, anchor: 'middle' });
+    const ray = arrowTo(L, 345, 78, 345, 148, COL.whole, tp + .5, true);
+    say(L, 'синий свет (hν)', 460, 118, tp + .5, { size: 22, fill: COL.whole, weight: 700 });
+    enzyme(L, 'Фотолиаза (Phr)', 345, 340, tp + .2, { w: 280, h: 72, size: 24 });
+    hide(dimer, tp + 1.6);
+    const fixedT = G(L, { x: 345, y: 178, o: 0 });
+    mk('rect', { x: -54, y: -20, width: 42, height: 40, rx: 8, fill: OK }, fixedT);
+    mk('rect', { x: 12, y: -20, width: 42, height: 40, rx: 8, fill: OK }, fixedT);
+    T(fixedT, 'T', { x: -33, y: 9, size: 24, fill: COL.board, weight: 700, anchor: 'middle' });
+    T(fixedT, 'T', { x: 33, y: 9, size: 24, fill: COL.board, weight: 700, anchor: 'middle' });
+    show(fixedT, tp + 1.8);
+    say(L, 'У плацентарных млекопитающих фотолиазы нет', 345, 540, tp + 2.5, { size: 23, fill: COL.dim });
+
+    // Right: MGMT / Ada suicide enzyme
+    const tm = m('mgmt');
+    const R = boxCard(p, 830, 165, 690, 620, COL.int, tm);
+    T(R, '2. Деметилирование O6-метилгуанина', { x: 345, y: 52, size: 27, fill: COL.int, weight: 700, anchor: 'middle' });
+    miniDup(R, 70, 620, 210, 64, tm + .2, { rungs: 10 });
+    const gbase = pill(R, 'G', BASE.G, 345, 178, tm + .3, 24);
+    const me = G(R, { x: 345, y: 126, o: 0 });
+    mk('circle', { r: 22, fill: NO }, me);
+    T(me, 'CH₃', { y: 7, size: 17, fill: COL.board, weight: 700, anchor: 'middle' });
+    show(me, tm + .3);
+    const mgmt = enzyme(R, 'MGMT / Ada (Cys)', 345, 368, tm + .7, { w: 300, h: 76, size: 24 });
+    tw(me, { y: 298 }, tm + 1.4, .9, io);
+    say(R, '«Белок-камикадзе»: 1 молекула = 1 починка', 345, 480, tm + 2.1, { size: 24, fill: COL.int, weight: 700 });
+    say(R, 'Метилированный цистеин необратимо инактивирует фермент', 345, 540, tm + 2.5, { size: 21, fill: COL.dim });
+  }],
+
+  ['ber', 'Репарация оснований (BER)', (m) => {
+    const p = panel(0);
+    hdr(p, 'Эксцизионная репарация оснований (BER)', 'Убирает одно повреждённое основание без большого изгиба спирали', .1);
+
+    // Top duplex with Uracil
+    miniDup(p, 240, 1360, 235, 76, .2, { rungs: 16 });
+    const uBad = G(p, { x: 800, y: 197, o: 1 });
+    mk('circle', { r: 22, fill: BASE.U }, uBad);
+    T(uBad, 'U', { y: 8, size: 24, fill: COL.board, weight: 700, anchor: 'middle' });
+
+    // Step 1: glycosylase
+    const tg = m('gly');
+    const eGly = enzyme(p, 'ДНК-гликозилаза', 455, 150, tg, { w: 260, h: 56, size: 22 });
+    tw(uBad, { y: 118, o: 0 }, tg + .8, .8, io);
+    const apLab = pill(p, 'AP-сайт (без основания)', NO, 800, 150, tg + 1.5, 22);
+
+    // Step 2: AP endonuclease
+    const ta = m('ape');
+    enzyme(p, 'АП-эндонуклеаза', 1145, 150, ta, { w: 260, h: 56, size: 22 });
+    cutMark(p, 765, 197, ta + .6, NO);
+    say(p, '3′-OH', 715, 232, ta + .9, { size: 22, fill: OK, weight: 700 });
+    say(p, '5′-dRP', 845, 232, ta + .9, { size: 22, fill: NO, weight: 700 });
+
+    // Branch arrows
+    const ts = m('short');
+    arrowTo(p, 680, 300, 440, 395, OK, ts);
+    const shortC = boxCard(p, 90, 415, 670, 370, OK, ts + .2);
+    T(shortC, 'Короткозаплаточный путь (1 нт)', { x: 30, y: 50, size: 28, fill: OK, weight: 700 });
+    T(shortC, '1. ДНК-полимераза β вставляет 1 нуклеотид (C)', { x: 30, y: 112, size: 23, fill: COL.chalk });
+    T(shortC, '2. dRP-лиаза (Pol β) отщепляет висящий 5′-dRP', { x: 30, y: 164, size: 23, fill: COL.chalk });
+    T(shortC, '3. ДНК-лигаза III зашивает разрыв', { x: 30, y: 216, size: 23, fill: COL.chalk });
+    pill(shortC, 'Pol β + dRP-лиаза → Лигаза III', OK, 335, 305, ts + 1.4, 24);
+
+    const tl = m('long');
+    arrowTo(p, 920, 300, 1160, 395, DNA, tl);
+    const longC = boxCard(p, 840, 415, 670, 370, DNA, tl + .2);
+    T(longC, 'Длиннозаплаточный путь (2–10 нт)', { x: 30, y: 50, size: 28, fill: DNA, weight: 700 });
+    T(longC, '1. ДНК-полимераза δ/ε синтезирует с вытеснением', { x: 30, y: 112, size: 23, fill: COL.chalk });
+    T(longC, '2. Флэп-эндонуклеаза (FEN1) срезает лоскут', { x: 30, y: 164, size: 23, fill: COL.chalk });
+    T(longC, '3. ДНК-лигаза I закрывает разрыв', { x: 30, y: 216, size: 23, fill: COL.chalk });
+    pill(longC, 'Pol δ/ε + FEN1 → Лигаза I', DNA, 335, 305, tl + 1.4, 24);
+  }],
+
+  ['ner', 'Репарация нуклеотидов (NER)', (m) => {
+    const p = panel(0);
+    hdr(p, 'Эксцизионная репарация нуклеотидов (NER)', 'Вырезает целый фрагмент цепи вокруг крупного искажения спирали', .1);
+
+    // Duplex with UV kink
+    miniDup(p, 180, 1420, 310, 80, .2, { rungs: 20, kink: [800, 56] });
+    const dim = G(p, { x: 800, y: 250, o: 1 });
+    mk('rect', { x: -46, y: -20, width: 92, height: 40, rx: 10, fill: NO }, dim);
+    T(dim, 'T = T', { y: 9, size: 24, fill: COL.board, weight: 700, anchor: 'middle' });
+
+    // Step 1: UvrABC cuts 8 nt (5') and 5 nt (3')
+    const tc = m('cut');
+    enzyme(p, 'UvrABC', 800, 170, tc, { w: 200, h: 60, size: 26 });
+    cutMark(p, 560, 270, tc + .6, NO);
+    cutMark(p, 960, 270, tc + .8, NO);
+    hBracket(p, 560, 800, 390, '8 нт к 5′', COL_UV, tc + 1.0, { up: false });
+    hBracket(p, 800, 960, 390, '5 нт к 3′', COL_UV, tc + 1.2, { up: false });
+
+    // Step 2: UvrD removes oligomer
+    const tu = m('uvrd');
+    const frag = G(p, { o: 0 });
+    path(frag, 'M560 270H745Q800 214 855 270H960', { stroke: NO, 'stroke-width': 8 });
+    show(frag, tu);
+    tw(frag, { y: -95, o: .25 }, tu + .4, 1.0, io);
+    tw(dim, { y: 155, o: .25 }, tu + .4, 1.0, io);
+    enzyme(p, 'Хеликаза UvrD', 1200, 175, tu + .2, { w: 250, h: 58, size: 24 });
+    say(p, 'вырезанный кусок ~12–13 нт', 1200, 232, tu + .6, { size: 22, fill: NO, weight: 600 });
+
+    // Step 3: Pol I + Ligase
+    const tf = m('fill');
+    const patch = path(p, 'M560 270H960', { stroke: OK, 'stroke-width': 8 }, { d: 0 });
+    draw(patch, tf + .3, 1.1);
+    pill(p, 'ДНК-полимераза I застраивает брешь', OK, 520, 540, tf, 24);
+    pill(p, 'ДНК-лигаза сшивает разрыв', DNA, 1080, 540, tf + 1.1, 24);
+
+    // Step 4: Human diseases
+    const tx = m('xp');
+    const dis = boxCard(p, 200, 635, 1200, 145, COL_UV, tx);
+    T(dis, 'Дефекты NER у человека (вырезается 24–32 нт):', { x: 30, y: 46, size: 26, fill: COL_UV, weight: 700 });
+    T(dis, 'Пигментная ксеродерма (чувствительность к УФ, рак кожи)  ·  Синдром Кокейна', { x: 30, y: 102, size: 25, fill: COL.chalk, weight: 600 });
+  }],
+
+  ['q2', 'Проверка: BER и NER', () => {
+    const p = panel(0);
+    hdr(p, 'Быстрая проверка', 'Сравнение эксцизионной репарации оснований и нуклеотидов', .1);
+    const c1 = boxCard(p, 110, 190, 620, 210, COL.irr, .2);
+    T(c1, 'BER (основания)', { x: 28, y: 48, size: 28, fill: COL.irr, weight: 700 });
+    T(c1, 'Гликозилаза → AP-сайт → АП-эндонуклеаза', { x: 28, y: 106, size: 23, fill: COL.chalk });
+    T(c1, '1 нт (Pol β) или 2–10 нт (Pol δ + FEN1)', { x: 28, y: 156, size: 22, fill: COL.dim });
+    const c2 = boxCard(p, 110, 440, 620, 210, COL_UV, .35);
+    T(c2, 'NER (нуклеотиды)', { x: 28, y: 48, size: 28, fill: COL_UV, weight: 700 });
+    T(c2, 'UvrABC → UvrD → Pol I → лигаза', { x: 28, y: 106, size: 23, fill: COL.chalk });
+    T(c2, 'Объёмные искажения спирали', { x: 28, y: 156, size: 22, fill: COL.dim });
+  }, {
+    ask: done => quiz({ x: 790, y: 190, w: 710, cls: 'side' }, [{
+      id: 'c-ner',
+      prompt: 'Чем NER у E. coli принципиально отличается от BER?',
+      build: choice([
+        'NER вообще не разрезает сахаро-фосфатный остов',
+        'NER вырезает целый олигонуклеотид (8 нт с 5′ и 5 нт с 3′) вокруг искажения спирали',
+        'NER чинит только двуцепочечные разрывы по сестринской хроматиде',
+        'NER работает исключительно при освещении синим светом',
+      ], 1,
+        'Верно! UvrABC делает два надреза по бокам крупного дефекта (8 и 5 нт), и UvrD удаляет весь фрагмент целиком.',
+        [
+          'Без разрезания цепи работает прямая реактивация (фотолиаза, MGMT), а NER делает сразу два надреза.',
+          '',
+          'Двуцепочечные разрывы по гомологичной матрице чинит рекомбинационная репарация (HR).',
+          'Синий свет нужен фотолиазе при прямой фотореактивации, а не NER.',
+        ]),
+    }], done, 'Быстрая проверка'),
+  }],
+
+  ['mmr', 'Мисматч-репарация (MMR)', (m) => {
+    const p = panel(0);
+    hdr(p, 'Метилнаправленная мисматч-репарация (MMR)', 'Как отличить новую цепь с ошибкой от старой материнской матрицы?', .1);
+
+    // Duplex: top = old (chalk, methylated GATC), bottom = new (DNA, unmethylated + mismatch T opposite G)
+    miniDup(p, 180, 1420, 320, 92, .2, { colTop: COL.chalk, colBot: DNA, rungs: 18 });
+    say(p, 'старая цепь', 165, 252, .3, { size: 22, fill: COL.chalk, anchor: 'end' });
+    say(p, 'новая цепь', 165, 408, .3, { size: 22, fill: DNA, anchor: 'end' });
+
+    // GATC site on left + mismatch on right
+    const tm = m('meth');
+    const gatc = G(p, { x: 460, y: 320, o: 0 });
+    mk('rect', { x: -75, y: -62, width: 150, height: 124, rx: 12, fill: 'none', stroke: COL.whole, 'stroke-width': 2.5, 'stroke-dasharray': '7 5' }, gatc);
+    T(gatc, 'G A T C', { y: -22, size: 24, fill: COL.chalk, weight: 700, anchor: 'middle' });
+    T(gatc, 'C T A G', { y: 42, size: 24, fill: DNA, weight: 700, anchor: 'middle' });
+    mk('circle', { cx: -22, cy: -56, r: 16, fill: OK }, gatc);
+    T(gatc, 'me', { x: -22, y: -50, size: 15, fill: COL.board, weight: 700, anchor: 'middle' });
+    show(gatc, tm);
+    say(p, 'Dam-метилаза уже пометила старую цепь', 460, 215, tm + .5, { size: 22, fill: OK, weight: 600 });
+
+    const mis = G(p, { x: 1020, y: 320, o: 0 });
+    mk('circle', { cy: -46, r: 22, fill: BASE.G }, mis);
+    T(mis, 'G', { y: -38, size: 24, fill: COL.board, weight: 700, anchor: 'middle' });
+    mk('circle', { cy: 46, r: 22, fill: NO }, mis);
+    T(mis, 'T', { y: 54, size: 24, fill: COL.board, weight: 700, anchor: 'middle' });
+    show(mis, .4);
+
+    // MutS + MutL + MutH
+    const tms = m('muts');
+    enzyme(p, 'MutS (димер)', 1020, 445, tms, { w: 220, h: 58, size: 23 });
+    enzyme(p, 'MutL', 740, 445, tms + .6, { w: 140, h: 56, size: 23 });
+    enzyme(p, 'MutH', 460, 445, tms + 1.0, { w: 150, h: 56, size: 23 });
+    arrowTo(p, 910, 445, 815, 445, PROT, tms + .7);
+    arrowTo(p, 670, 445, 540, 445, PROT, tms + 1.0);
+
+    // Cut + Exo I
+    const tc = m('cut');
+    cutMark(p, 405, 366, tc, NO);
+    const delPath = path(p, 'M405 366H1060', { stroke: NO, 'stroke-width': 10, 'stroke-dasharray': '12 8' }, { d: 0 });
+    draw(delPath, tc + .6, 1.0);
+    pill(p, 'Экзонуклеаза I выедает новую цепь мимо мисматча', NO, 740, 565, tc + .9, 24);
+
+    // Pol III + Ligase
+    const tf = m('fix');
+    const newPath = path(p, 'M405 366H1060', { stroke: OK, 'stroke-width': 9 }, { d: 0 });
+    draw(newPath, tf + .2, 1.1);
+    const goodC = G(p, { x: 1020, y: 366, o: 0 });
+    mk('circle', { r: 22, fill: BASE.C }, goodC);
+    T(goodC, 'C', { y: 8, size: 24, fill: COL.board, weight: 700, anchor: 'middle' });
+    show(goodC, tf + .9);
+    pill(p, 'ДНК-полимераза III + ДНК-лигаза → точная пара G–C', OK, 740, 675, tf + .4, 25);
+  }],
+
+  ['dsb', 'Двуцепочечные разрывы: NHEJ и HR', (m) => {
+    const p = panel(0);
+    hdr(p, 'Двуцепочечные разрывы: скорость против точности', 'Когда разорваны обе цепи, целой матрицы напротив нет', .1);
+
+    // Left: NHEJ
+    const tn = m('nhej');
+    const L = boxCard(p, 70, 160, 540, 640, NO, .2);
+    T(L, 'NHEJ — быстрое сшивание', { x: 270, y: 50, size: 28, fill: NO, weight: 700, anchor: 'middle' });
+    // broken duplex
+    miniDup(L, 50, 225, 190, 54, .3, { rungs: 5, ends: false });
+    miniDup(L, 315, 490, 190, 54, .3, { rungs: 5, ends: false });
+    say(L, 'разрыв обеих цепей', 270, 265, .35, { size: 21, fill: NO, weight: 600 });
+    arrowTo(L, 270, 290, 270, 365, NO, tn + .4);
+    miniDup(L, 95, 445, 425, 54, tn + .7, { rungs: 10, ends: false });
+    mk('rect', { x: 252, y: 388, width: 36, height: 74, rx: 6, fill: NO, 'fill-opacity': .35, stroke: NO, 'stroke-width': 2.5 }, L);
+    say(L, 'Шов напрямую (потеря / вставка)', 270, 515, tn + 1.0, { size: 23, fill: NO, weight: 700 });
+    say(L, '• Работает в любой фазе цикла', 40, 568, tn + 1.3, { size: 22, fill: COL.chalk, anchor: 'start' });
+    say(L, '• Не требует гомологичной копии', 40, 608, tn + 1.5, { size: 22, fill: COL.dim, anchor: 'start' });
+
+    // Right: HR
+    const trb = m('recbcd');
+    const R = boxCard(p, 650, 160, 880, 640, OK, .25);
+    T(R, 'HR — гомологичная рекомбинация (точно)', { x: 440, y: 50, size: 28, fill: OK, weight: 700, anchor: 'middle' });
+
+    const stepsHR = [
+      ['1. RecBCD', 'расширяет разрыв → свободные 3′-выступы', DNA, trb],
+      ['2. RecA', 'инвазия 3′-конца в целый дуплекс (D-петля)', PROT, m('reca')],
+      ['3. Синтез', 'полимераза достраивает оба участка по матрице', COL.whole, m('reca', 2.2)],
+      ['4. RuvAB', 'миграция ветви → двойной перекрёст + лигаза', COL.int, m('ruv')],
+      ['5. RuvC', 'разрешение перекрёстов → без единой ошибки', OK, m('ruv', 1.8)],
+    ];
+    stepsHR.forEach(([nm, desc, col, t0], i) => {
+      const y = 115 + i * 100;
+      const row = G(R, { y, o: 0 });
+      mk('rect', { x: 30, y: 0, width: 170, height: 64, rx: 14, fill: COL.board, stroke: col, 'stroke-width': 2.5 }, row);
+      T(row, nm, { x: 115, y: 40, size: 24, fill: col, weight: 700, anchor: 'middle' });
+      T(row, desc, { x: 224, y: 40, size: 22, fill: COL.chalk, weight: 500 });
+      show(row, t0);
+    });
+  }],
+
+  ['sos', 'SOS-система и полимеразы', (m) => {
+    const p = panel(0);
+    hdr(p, 'SOS-система бактерий и транслезионные полимеразы', 'Аварийный режим: выжить ценой повышенного мутагенеза', .1);
+
+    // Top panel: RecA* -> LexA cleavage -> derepression
+    const tl = m('lexa');
+    const topC = boxCard(p, 80, 150, 1440, 245, DNA, .2);
+    pill(topC, 'оцДНК на вилке', NO, 175, 85, .3, 23);
+    arrowTo(topC, 305, 85, 390, 85, DNA, tl);
+    pill(topC, 'RecA → RecA*', PROT, 505, 85, tl + .2, 24);
+    arrowTo(topC, 625, 85, 710, 85, PROT, tl + .6);
+    pill(topC, 'Аутопротеолиз LexA', COL.int, 895, 85, tl + .8, 24);
+    arrowTo(topC, 1085, 85, 1165, 85, OK, m('derep'));
+    pill(topC, '> 40 генов SOS', OK, 1300, 85, m('derep', .1), 24);
+
+    say(topC, 'Дерепрессируются:  Phr (фотолиаза) · UvrA/B/D (NER) · RuvA/RecN (HR) · SulA (стоп деления) · Pol II, IV, V',
+      720, 192, m('derep', .5), { size: 24, fill: COL.chalk, weight: 600 });
+
+    // Bottom left: polymerase ladder
+    const tp = m('pols');
+    const polC = boxCard(p, 80, 430, 990, 370, PROT, tp);
+    T(polC, 'Эскалация на остановленной вилке (E. coli):', { x: 28, y: 46, size: 26, fill: PROT, weight: 700 });
+    const rows = [
+      ['Pol III', 'Основная (>50 т.п.н., β-зажим, 3′→5′)', 'встаёт перед блоком', COL.dim],
+      ['Pol II', 'Точная (3′→5′-экзонуклеаза)', 'пробует отступить и обойти', COL.whole],
+      ['Pol IV (DinB)', '«Мутаза» без коррекции (всегда на подхвате)', 'делеции / вставки', COL.int],
+      ['Pol V (UmuD′₂C)', 'Последнее средство (100–150× лучше на AP)', 'транзиции / трансверсии', NO],
+    ];
+    rows.forEach(([nm, role, eff, col], i) => {
+      const y = 104 + i * 68;
+      const r = G(polC, { y, o: 0 });
+      T(r, nm, { x: 28, y: 0, size: 24, fill: col, weight: 700 });
+      T(r, role, { x: 245, y: 0, size: 21, fill: COL.chalk });
+      T(r, eff, { x: 960, y: 0, size: 21, fill: col, weight: 600, anchor: 'end' });
+      show(r, tp + .3 + i * .7);
+    });
+
+    // Bottom right: ATM / ATR eukaryotes
+    const ta = m('atm');
+    const euC = boxCard(p, 1110, 430, 410, 370, COL.whole, ta);
+    T(euC, 'У эукариот', { x: 205, y: 50, size: 28, fill: COL.whole, weight: 700, anchor: 'middle' });
+    pill(euC, 'ATM', NO, 205, 130, ta + .3, 28);
+    T(euC, 'двуцепочечные разрывы', { x: 205, y: 185, size: 22, fill: COL.dim, anchor: 'middle' });
+    pill(euC, 'ATR', DNA, 205, 255, ta + .6, 28);
+    T(euC, 'оцДНК / вставшие вилки', { x: 205, y: 310, size: 22, fill: COL.dim, anchor: 'middle' });
+  }],
+
+  ['q3', 'Проверка: MMR и SOS', () => {
+    const p = panel(0);
+    hdr(p, 'Быстрая проверка', 'Мисматч-репарация у кишечной палочки', .1);
+    miniDup(p, 120, 720, 420, 90, .2, { colTop: COL.chalk, colBot: DNA, rungs: 10 });
+    say(p, 'старая цепь (GATC + me)', 420, 345, .3, { size: 24, fill: OK, weight: 700 });
+    say(p, 'новая цепь (GATC без me)', 420, 515, .3, { size: 24, fill: DNA, weight: 700 });
+  }, {
+    ask: done => quiz({ x: 800, y: 190, w: 700, cls: 'side' }, [{
+      id: 'c-mmr',
+      prompt: 'Как система MMR у E. coli определяет, какую из двух цепей вырезать при мисматче?',
+      build: choice([
+        'По тому, на какой цепи находится пурин',
+        'По задержке метилирования GATC: MutH надрезает неметилированную новую цепь',
+        'По тому, где находится тиминовый димер',
+        'Вырезает обе цепи сразу и запускает NHEJ',
+      ], 1,
+        'Верно! Dam-метилаза ещё не успела пометить свежую цепь, поэтому MutH безошибочно режет именно неметилированную дочернюю цепь.',
+        [
+          'Пурины и пиримидины есть в обеих цепях — по типу основания нельзя узнать, кто ошибся.',
+          '',
+          'Тиминовые димеры чинят фотолиаза или NER, а не MMR.',
+          'Вырезать обе цепи нельзя — тогда потерялась бы матрица.',
+        ]),
+    }], done, 'Быстрая проверка'),
+  }],
+
+  ['wrap', 'Итог главы', (m) => {
+    const p = panel(0);
+    hdr(p, 'Главное из главы 23', '', .1);
+    numbered(p, [
+      ['Повреждение — ещё не мутация; мутации случайны и возникают до отбора.', 'p1'],
+      ['Мелкие поломки убирает BER, крупные изгибы — NER, часть — прямая реактивация.', 'p2'],
+      ['Ошибки репликации исправляет MMR, отличая старую цепь по метилированию GATC.', 'p3'],
+      ['Двуцепочечные разрывы чинят быстро (NHEJ) или точно (HR); при стрессе работает SOS.', 'p4'],
+    ], m, 225, 145, 30);
+  }],
+
+  ['final1', 'Практика 1 из 3', () => { panel(0); }, {
+    ask: done => quiz(WIDE, [{
+      id: 'p-path',
+      prompt: ['Подберите путь репарации к каждому повреждению (клавиши 1–5, стрелки ↑/↓):'],
+      build: grid(P_PATH_ROWS, P_PATH_COLS, { multi: false, text: true }),
+    }], done, 'Практика главы   1 из 3'),
+  }],
+
+  ['final2', 'Практика 2 из 3', () => { panel(0); }, {
+    ask: done => quiz(WIDE, [{
+      id: 'p-num',
+      prompt: ['Впишите ключевые числа этой главы (Tab — переход, Enter — проверка):'],
+      build: blanks([
+        { parts: ['В NER у E. coli комплекс UvrABC надрезает цепь на ', { box: '8' }, ' нт с 5′-стороны и на ', { box: '5' }, ' нт с 3′-стороны.'],
+          why: 'Верно: 8 нт к 5′-концу и 5 нт к 3′-концу, итого удаляется фрагмент 12–13 нуклеотидов.' },
+        { parts: ['В короткозаплаточном пути BER полимераза β вставляет ровно ', { box: '1' }, ' нуклеотид.'],
+          why: 'Верно: 1 нуклеотид (а длиннозаплаточный путь заменяет 2–10 нуклеотидов).' },
+        { parts: ['Нобелевская премия Линдаля, Модрича и Санджара за репарацию ДНК присуждена в ', { box: '2015' }, ' году.'],
+          why: 'Верно: в 2015 году по химии.' },
+      ]),
+    }], done, 'Практика главы   2 из 3'),
+  }],
+
+  ['final3', 'Практика 3 из 3', () => { panel(0); }, {
+    ask: done => quiz(WIDE, [{
+      id: 'p-tf',
+      prompt: ['Отметьте, какие утверждения верны (1 — Верно, 2 — Неверно):'],
+      build: grid(P_TF_ROWS, P_TF_COLS, { multi: false, text: true }),
+    }], done, 'Практика главы   3 из 3'),
+  }],
+
+  ['finish', 'Финиш', () => { panel(0); }, {
+    ask: finishCard,
+  }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+boot();
+</script>
+</body>
+</html>
